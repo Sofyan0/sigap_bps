@@ -31,6 +31,46 @@ class BerandaDashboardTest extends DashboardTestCase
             ->assertSee('3 Komoditas');
     }
 
+    public function test_beranda_summary_uses_sikepo_prices_shown_in_the_comparison_table(): void
+    {
+        DB::table('monitoring_sikepo_prices')->insert([
+            ['market_name' => 'Pasar Rakyat Panji', 'commodity_name' => 'Komoditas Naik', 'unit' => 'kg', 'price' => 100, 'price_date' => '2026-10-01'],
+            ['market_name' => 'Pasar Rakyat Panji', 'commodity_name' => 'Komoditas Naik', 'unit' => 'kg', 'price' => 110, 'price_date' => '2026-10-27'],
+            ['market_name' => 'Pasar Rakyat Panji', 'commodity_name' => 'Komoditas Turun', 'unit' => 'kg', 'price' => 200, 'price_date' => '2026-10-01'],
+            ['market_name' => 'Pasar Rakyat Panji', 'commodity_name' => 'Komoditas Turun', 'unit' => 'kg', 'price' => 180, 'price_date' => '2026-10-27'],
+        ]);
+        DB::table('monitoring_sp2kp_prices')->insert([
+            ['market_name' => 'Situbondo', 'commodity_name' => 'Komoditas SP2KP', 'unit' => 'kg', 'price' => 500, 'price_date' => '2026-10-27'],
+        ]);
+        DB::table('harga_pasar')->insert([
+            ['nama_pasar' => 'Pasar Panji', 'nama_barang' => 'Komoditas Lama', 'harga' => 100, 'tanggal_dibuat' => '2026-10-01'],
+            ['nama_pasar' => 'Pasar Panji', 'nama_barang' => 'Komoditas Lama', 'harga' => 200, 'tanggal_dibuat' => '2026-10-27'],
+        ]);
+
+        $response = $this->get('/?tab=beranda&start_date=2026-10-01&end_date=2026-10-27');
+
+        $response->assertOk()
+            ->assertSee('1 Komoditas')
+            ->assertSee('2 Komoditas')
+            ->assertSee('0,00%')
+            ->assertDontSee('3 Komoditas');
+    }
+
+    public function test_beranda_summary_compares_with_the_latest_price_before_the_selected_range(): void
+    {
+        DB::table('monitoring_sikepo_prices')->insert([
+            ['market_name' => 'Pasar Rakyat Panji', 'commodity_name' => 'Komoditas Terpilih', 'unit' => 'kg', 'price' => 100, 'price_date' => '2026-10-01'],
+            ['market_name' => 'Pasar Rakyat Panji', 'commodity_name' => 'Komoditas Terpilih', 'unit' => 'kg', 'price' => 120, 'price_date' => '2026-10-08'],
+        ]);
+
+        $response = $this->get('/?tab=beranda&start_date=2026-10-03&end_date=2026-10-10&commodity=Komoditas%20Terpilih');
+
+        $response->assertOk()
+            ->assertSee('+20,00%')
+            ->assertSee('1 Komoditas')
+            ->assertDontSee('Belum ada data pembanding');
+    }
+
     public function test_beranda_reports_empty_database_summary_without_fake_totals(): void
     {
         $response = $this->get('/?tab=beranda');

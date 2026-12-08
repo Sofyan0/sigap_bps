@@ -81,12 +81,14 @@
                                     <th class="pb-2">No</th>
                                     <th class="pb-2">Nama Komoditas</th>
                                     <th class="pb-2 text-right">Harga {{ $usingSpreadsheetMonitoringData ? 'Terakhir' : 'Rata-rata' }} ({{ $sourceDisplayName }})</th>
+                                    <th class="pb-2 text-right">Rata-rata Bulan Sebelumnya</th>
                                     @if($usingSpreadsheetMonitoringData)
                                         <th class="pb-2 text-center">Tanggal Data</th>
                                     @endif
                                     <th class="pb-2 text-right text-amber-500 dark:text-amber-400">HAP (Harga Acuan)</th>
                                     <th class="pb-2 text-center">Satuan</th>
-                                    <th class="pb-2 text-center">Perubahan</th>
+                                    <th class="pb-2 text-center" title="Rata-rata harga minggu berjalan dibanding rata-rata bulan sebelumnya">Perubahan Riil</th>
+                                    <th class="pb-2 text-center" title="Rata-rata harga bulan berjalan dibanding rata-rata bulan sebelumnya">Perubahan Kumulatif</th>
                                     <th class="pb-2 text-center">Status</th>
                                 </tr>
                             </thead>
@@ -104,6 +106,13 @@
                                             <td class="py-2 text-slate-400">{{ $rowNo++ }}</td>
                                             <td class="py-2 text-slate-800 dark:text-slate-200 font-bold">{{ $c['name'] }}</td>
                                             <td class="py-2 text-right font-extrabold text-slate-900 dark:text-white">Rp {{ number_format($finalPrice, 0, ',', '.') }}</td>
+                                            <td class="py-2 text-right text-slate-600 dark:text-slate-300">
+                                                @if(($c['previous_month_average'] ?? null) !== null)
+                                                    Rp {{ number_format($c['previous_month_average'], 0, ',', '.') }}
+                                                @else
+                                                    <span class="text-slate-400">—</span>
+                                                @endif
+                                            </td>
                                             @if($usingSpreadsheetMonitoringData)
                                                 <td class="py-2 text-center text-slate-500 dark:text-slate-400">{{ \Carbon\Carbon::parse($c['date'])->translatedFormat('d M Y') }}</td>
                                             @endif
@@ -115,15 +124,23 @@
                                                 @endif
                                             </td>
                                             <td class="py-2 text-center text-slate-500 dark:text-slate-400">{{ $c['unit'] === '—' ? '—' : '/' . $c['unit'] }}</td>
-                                            <td class="py-2 text-center">
-                                                @if($c['change'] > 0)
-                                                    <span class="text-red-500 font-bold"><i class="fa-solid fa-arrow-up mr-1"></i>+{{ $c['change'] }}%</span>
-                                                @elseif($c['change'] < 0)
-                                                    <span class="text-emerald-500 font-bold"><i class="fa-solid fa-arrow-down mr-1"></i>{{ $c['change'] }}%</span>
-                                                @else
-                                                    <span class="text-slate-400 font-normal">0,0%</span>
-                                                @endif
-                                            </td>
+                                            @foreach(['real_change', 'cumulative_change'] as $changeKey)
+                                                @php $changeValue = $c[$changeKey] ?? null; @endphp
+                                                <td class="py-2 text-center">
+                                                    @if($changeValue !== null)
+                                                        <span class="font-bold {{ $changeValue > 0 ? 'text-red-500' : ($changeValue < 0 ? 'text-emerald-500' : 'text-slate-400') }}">
+                                                            @if($changeValue > 0)
+                                                                <i class="fa-solid fa-arrow-up mr-1"></i>
+                                                            @elseif($changeValue < 0)
+                                                                <i class="fa-solid fa-arrow-down mr-1"></i>
+                                                            @endif
+                                                            {{ $changeValue > 0 ? '+' : '' }}{{ number_format($changeValue, 1, ',', '.') }}%
+                                                        </span>
+                                                    @else
+                                                        <span class="text-slate-400 font-normal">—</span>
+                                                    @endif
+                                                </td>
+                                            @endforeach
                                             <td class="py-2 text-center">
                                                 <span class="px-2 py-0.5 rounded-full text-[10px] font-bold {{ $c['status'] === 'Intervensi' ? 'bg-red-500/10 text-red-500 border border-red-500/20' : ($c['status'] === 'Waspada' ? 'bg-amber-500/10 text-amber-500 border border-amber-500/20' : ($c['status'] === 'Acuan HAP tidak tersedia' ? 'bg-slate-500/10 text-slate-500 border border-slate-500/20' : 'bg-emerald-500/10 text-emerald-500 border border-emerald-500/20')) }}">
                                                     {{ $c['status'] }}
@@ -134,7 +151,7 @@
                                 @endforeach
                                 @if($usingSpreadsheetMonitoringData && $rowNo === 1)
                                     <tr>
-                                        <td colspan="8" class="py-4 text-center text-slate-500">Tidak ada harga {{ $sourceDisplayName }} pada rentang tanggal ini.</td>
+                                        <td colspan="10" class="py-4 text-center text-slate-500">Tidak ada harga {{ $sourceDisplayName }} pada rentang tanggal ini.</td>
                                     </tr>
                                 @endif
                             </tbody>

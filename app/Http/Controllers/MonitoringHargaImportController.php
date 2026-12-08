@@ -13,6 +13,8 @@ use PhpOffice\PhpSpreadsheet\Shared\Date as SpreadsheetDate;
 
 class MonitoringHargaImportController extends Controller
 {
+    private const BROWSER_USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
     private const SEKARKIJANG_REGIONS = [
         '3511' => 'Kabupaten Bondowoso',
         '3510' => 'Kabupaten Banyuwangi',
@@ -30,6 +32,58 @@ class MonitoringHargaImportController extends Controller
         '3509' => ['level' => '2', 'market_id' => ''],
         '3508' => ['level' => '2', 'market_id' => ''],
     ];
+
+    public function receiveSync(Request $request)
+    {
+        $expectedToken = (string) env('SIGAP_SYNC_TOKEN', '');
+        $providedToken = (string) $request->header('X-Sync-Token', '');
+
+        if ($expectedToken === '' || ! hash_equals($expectedToken, $providedToken)) {
+            return response()->json(['message' => 'Unauthorized'], 401);
+        }
+
+        $validated = $request->validate([
+            'target'  => 'required|in:sp2kp,sikepo,sekarkijang',
+            'records' => 'required|array|min:1',
+        ]);
+
+        if ($validated['target'] === 'sp2kp') {
+            DB::transaction(function () use ($validated) {
+                foreach (array_chunk($validated['records'], 500) as $chunk) {
+                    DB::table('monitoring_sp2kp_prices')->upsert(
+                        $chunk,
+                        ['market_name', 'commodity_name', 'price_date'],
+                        ['unit', 'price', 'updated_at']
+                    );
+                }
+            });
+        } elseif ($validated['target'] === 'sikepo') {
+            DB::transaction(function () use ($validated) {
+                foreach (array_chunk($validated['records'], 500) as $chunk) {
+                    DB::table('monitoring_sikepo_prices')->upsert(
+                        $chunk,
+                        ['market_name', 'commodity_name', 'price_date'],
+                        ['unit', 'price', 'updated_at']
+                    );
+                }
+            });
+        } elseif ($validated['target'] === 'sekarkijang') {
+            DB::transaction(function () use ($validated) {
+                foreach (array_chunk($validated['records'], 500) as $chunk) {
+                    DB::table('sekarkijang_region_prices')->upsert(
+                        $chunk,
+                        ['region_code', 'market_name', 'commodity_name', 'price_date'],
+                        ['region_name', 'unit', 'price', 'updated_at']
+                    );
+                }
+            });
+        }
+
+        return response()->json([
+            'status' => 'ok',
+            'saved'  => count($validated['records']),
+        ]);
+    }
 
     public function fetchSp2kp(Request $request)
     {
@@ -93,19 +147,33 @@ class MonitoringHargaImportController extends Controller
         ]);
 
         try {
-            $response = Http::timeout(60)->get(
-                'https://sikepo.situbondokab.go.id/export-excel',
-                [
-                    'id_pasar' => '1',
-                    'tglmulai' => $validated['start_date'],
-                    'tglakhir' => $validated['end_date'],
-                ]
-            );
+            $response = Http::withOptions([
+                    'verify'  => false,
+                    'version' => 1.1,
+                    'curl'    => [
+                        CURLOPT_SSLVERSION      => CURL_SSLVERSION_TLSv1_2,
+                        CURLOPT_SSL_CIPHER_LIST => 'DEFAULT@SECLEVEL=1',
+                    ],
+                ])
+                ->withHeaders([
+                    'User-Agent' => self::BROWSER_USER_AGENT,
+                    'Referer' => 'https://sikepo.situbondokab.go.id/',
+                ])
+                ->connectTimeout(20)
+                ->timeout(60)
+                ->get(
+                    'https://sikepo.situbondokab.go.id/export-excel',
+                    [
+                        'id_pasar' => '1',
+                        'tglmulai' => $validated['start_date'],
+                        'tglakhir' => $validated['end_date'],
+                    ]
+                );
         } catch (ConnectionException $exception) {
             report($exception);
 
             throw ValidationException::withMessages([
-                'sikepo' => 'Tidak dapat terhubung ke layanan SIKEPO. Silakan coba lagi.',
+                'sikepo' => 'Tidak dapat terhubung ke layanan SIKEPO ('.$exception->getMessage().').',
             ]);
         }
 
@@ -118,7 +186,7 @@ class MonitoringHargaImportController extends Controller
             ], true)
             || $response->body() === '') {
             throw ValidationException::withMessages([
-                'sikepo' => 'Layanan SIKEPO tidak mengembalikan file ekspor yang valid. Pastikan tanggal yang dipilih memiliki data.',
+                'sikepo' => 'Layanan SIKEPO tidak mengembalikan file ekspor yang valid (HTTP '.$response->status().'). Pastikan tanggal yang dipilih memiliki data.',
             ]);
         }
 
@@ -143,7 +211,9 @@ class MonitoringHargaImportController extends Controller
                 'Pasar Rakyat Panji'
             );
         } finally {
-            unlink($temporaryPath);
+            if (file_exists($temporaryPath)) {
+                unlink($temporaryPath);
+            }
         }
 
         if ($records === []) {
@@ -265,12 +335,22 @@ class MonitoringHargaImportController extends Controller
         string $level
     ): array {
         try {
-            $response = Http::asMultipart()
+            $response = Http::withOptions([
+                    'verify'  => false,
+                    'version' => 1.1,
+                    'curl'    => [
+                        CURLOPT_SSLVERSION      => CURL_SSLVERSION_TLSv1_2,
+                        CURLOPT_SSL_CIPHER_LIST => 'DEFAULT@SECLEVEL=1',
+                    ],
+                ])
+                ->asMultipart()
                 ->acceptJson()
                 ->withHeaders([
+                    'User-Agent' => self::BROWSER_USER_AGENT,
                     'Origin' => 'https://sp2kp.kemendag.go.id',
                     'Referer' => 'https://sp2kp.kemendag.go.id/',
                 ])
+                ->connectTimeout(20)
                 ->timeout(60)
                 ->post('https://api-sp2kp.kemendag.go.id/report/api/average-price/export-area-daily-json', [
                     'start_date' => $startDate,
@@ -287,7 +367,7 @@ class MonitoringHargaImportController extends Controller
             report($exception);
 
             throw ValidationException::withMessages([
-                'sp2kp' => 'Tidak dapat terhubung ke layanan SP2KP. Silakan coba lagi.',
+                'sp2kp' => 'Tidak dapat terhubung ke layanan SP2KP ('.$exception->getMessage().').',
             ]);
         }
 
@@ -711,8 +791,7 @@ class MonitoringHargaImportController extends Controller
         string $date,
         string $market,
         ?string $defaultMarket = null
-    ): void
-    {
+    ): void {
         $market = $market !== '' ? $market : ($defaultMarket ?? ($source === 'sikeppo' ? 'Pasar Rakyat Panji' : 'Situbondo'));
         $key = implode('|', [$market, $commodity, $date]);
         $records[$key] = [

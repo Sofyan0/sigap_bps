@@ -4,6 +4,7 @@ use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DashboardSettingsController;
+use App\Http\Controllers\IphImportController;
 use App\Http\Controllers\KelolaDataController;
 use App\Http\Controllers\MonitoringHargaImportController;
 
@@ -23,6 +24,7 @@ Route::middleware('auth')->group(function () {
     Route::post('/monitoring-harga/fetch-sp2kp', [MonitoringHargaImportController::class, 'fetchSp2kp'])->name('monitoring-harga.fetch-sp2kp');
     Route::post('/sekarkijang/harga/fetch-all-sp2kp', [MonitoringHargaImportController::class, 'fetchSekarkijangRegions'])->name('sekarkijang-prices.fetch-all');
     Route::post('/sekarkijang/harga/upload', [MonitoringHargaImportController::class, 'storeRegion'])->name('sekarkijang-prices.upload');
+    Route::post('/sekarkijang/iph/upload', [IphImportController::class, 'store'])->name('sekarkijang-iph.upload');
     Route::post('/pengaturan', [DashboardSettingsController::class, 'update'])->name('dashboard.settings.update');
 
     Route::get('/kelola-data', [KelolaDataController::class, 'index'])->name('kelola-data');

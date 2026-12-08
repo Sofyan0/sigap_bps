@@ -338,6 +338,57 @@ class MonitoringHargaImportTest extends DashboardTestCase
             ->assertSee('name="end_date" value="2026-11-27"', false);
     }
 
+    public function test_monitoring_table_shows_weekly_real_and_monthly_cumulative_changes(): void
+    {
+        $this->travelTo(\Carbon\Carbon::parse('2026-12-10 09:00:00'));
+        DB::table('monitoring_sikepo_prices')->insert([
+            [
+                'market_name' => 'Pasar Rakyat Panji',
+                'commodity_name' => 'Komoditas Perubahan',
+                'unit' => 'kg',
+                'price' => 10000,
+                'price_date' => '2026-11-02',
+            ],
+            [
+                'market_name' => 'Pasar Rakyat Panji',
+                'commodity_name' => 'Komoditas Perubahan',
+                'unit' => 'kg',
+                'price' => 12000,
+                'price_date' => '2026-11-25',
+            ],
+            [
+                'market_name' => 'Pasar Rakyat Panji',
+                'commodity_name' => 'Komoditas Perubahan',
+                'unit' => 'kg',
+                'price' => 15000,
+                'price_date' => '2026-12-01',
+            ],
+            [
+                'market_name' => 'Pasar Rakyat Panji',
+                'commodity_name' => 'Komoditas Perubahan',
+                'unit' => 'kg',
+                'price' => 19000,
+                'price_date' => '2026-12-08',
+            ],
+            [
+                'market_name' => 'Pasar Rakyat Panji',
+                'commodity_name' => 'Komoditas Perubahan',
+                'unit' => 'kg',
+                'price' => 21000,
+                'price_date' => '2026-12-10',
+            ],
+        ]);
+
+        $this->get('/?tab=monitoring_harga&source=sikeppo')
+            ->assertOk()
+            ->assertSee('Perubahan Riil')
+            ->assertSee('Perubahan Kumulatif')
+            ->assertSee('Rata-rata Bulan Sebelumnya')
+            ->assertSee('Rp 11.000')
+            ->assertSee('+81,8%', false)
+            ->assertSee('+66,7%', false);
+    }
+
     public function test_new_upload_keeps_older_dates_and_only_charts_dates_with_prices(): void
     {
         $firstFile = $this->makeExcelUpload([

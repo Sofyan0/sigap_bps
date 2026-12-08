@@ -229,28 +229,67 @@ class DashboardController extends Controller
         }
 
         if ($activeTab === 'beranda') {
-            $dailyCommodityPrices = DB::table('harga_pasar')
-                ->select('nama_barang', 'tanggal_dibuat', DB::raw('AVG(harga) as average_price'))
-                ->where('nama_pasar', 'LIKE', '%Panji%')
-                ->whereBetween('tanggal_dibuat', [$dashboardStartDate, $dashboardEndDate])
-                ->groupBy('nama_barang', 'tanggal_dibuat')
-                ->orderBy('tanggal_dibuat')
-                ->get()
-                ->groupBy('nama_barang');
+            $loadDailyPrices = function (string $table, string $commodityColumn, string $dateColumn, string $priceColumn, string $marketColumn) use ($dashboardEndDate, $selectedPriceCommodity): \Illuminate\Support\Collection {
+                if (! \Illuminate\Support\Facades\Schema::hasTable($table)) {
+                    return collect();
+                }
+
+                return DB::table($table)
+                    ->select(
+                        "$commodityColumn as commodity_name",
+                        "$dateColumn as price_date",
+                        DB::raw("AVG($priceColumn) as average_price")
+                    )
+                    ->where($marketColumn, 'LIKE', '%Panji%')
+                    ->where($priceColumn, '>', 0)
+                    ->where($dateColumn, '<=', $dashboardEndDate)
+                    ->when($selectedPriceCommodity !== 'all', fn ($query) => $query->where($commodityColumn, $selectedPriceCommodity))
+                    ->groupBy($commodityColumn, $dateColumn)
+                    ->orderBy($dateColumn)
+                    ->get()
+                    ->groupBy('commodity_name');
+            };
+
+            $dailyCommodityPrices = $loadDailyPrices(
+                'monitoring_sikepo_prices',
+                'commodity_name',
+                'price_date',
+                'price',
+                'market_name'
+            );
+            $hasSikepoPricesInRange = $dailyCommodityPrices
+                ->flatten(1)
+                ->contains(fn ($price) => $price->price_date >= $dashboardStartDate && $price->price_date <= $dashboardEndDate);
+
+            if (! $hasSikepoPricesInRange) {
+                $dailyCommodityPrices = $loadDailyPrices(
+                    'harga_pasar',
+                    'nama_barang',
+                    'tanggal_dibuat',
+                    'harga',
+                    'nama_pasar'
+                );
+            }
 
             $percentageChanges = [];
             foreach ($dailyCommodityPrices as $dailyPrices) {
-                if ($dailyPrices->count() < 2) {
+                $pricesInRange = $dailyPrices->filter(
+                    fn ($price) => $price->price_date >= $dashboardStartDate && $price->price_date <= $dashboardEndDate
+                )->values();
+                if ($pricesInRange->isEmpty()) {
                     continue;
                 }
 
-                $firstPrice = (float) $dailyPrices->first()->average_price;
-                $lastPrice = (float) $dailyPrices->last()->average_price;
-                if ($firstPrice <= 0) {
+                $berandaSummary['commodities_monitored']++;
+                $startPrice = $dailyPrices
+                    ->filter(fn ($price) => $price->price_date <= $dashboardStartDate)
+                    ->last() ?? $pricesInRange->first();
+                $endPrice = $pricesInRange->last();
+                if ((float) $startPrice->average_price <= 0 || $startPrice->price_date === $endPrice->price_date) {
                     continue;
                 }
 
-                $percentageChange = (($lastPrice - $firstPrice) / $firstPrice) * 100;
+                $percentageChange = (((float) $endPrice->average_price - (float) $startPrice->average_price) / (float) $startPrice->average_price) * 100;
                 $percentageChanges[] = $percentageChange;
 
                 if ($percentageChange > 0) {
@@ -260,7 +299,6 @@ class DashboardController extends Controller
                 }
             }
 
-            $berandaSummary['commodities_monitored'] = $dailyCommodityPrices->count();
             if ($percentageChanges !== []) {
                 $berandaSummary['average_change'] = array_sum($percentageChanges) / count($percentageChanges);
             }
@@ -329,14 +367,16 @@ class DashboardController extends Controller
             $formattedDate = date('d F Y', strtotime($date));
         }
 
-        $iphWeekColumns = [
-            'M4 September 2026',
-            'M1 Oktober 2026',
-            'M2 Oktober 2026',
-            'M3 Oktober 2026',
-            'M4 Oktober 2026',
-            'M5 Oktober 2026',
+        $iphWeekPeriods = [
+            '2026-09-04' => 'M4 September 2026',
+            '2026-10-01' => 'M1 Oktober 2026',
+            '2026-10-02' => 'M2 Oktober 2026',
+            '2026-10-03' => 'M3 Oktober 2026',
+            '2026-10-04' => 'M4 Oktober 2026',
+            '2026-10-05' => 'M5 Oktober 2026',
         ];
+        $staticIphWeekKeys = array_keys($iphWeekPeriods);
+        $iphWeekColumns = array_values($iphWeekPeriods);
         $iphWeeklySummary = [
             [
                 'code' => '3512',
@@ -396,10 +436,106 @@ class DashboardController extends Controller
             ],
         ];
         foreach ($iphWeeklySummary as &$iphRow) {
+            $iphRow['values'] = array_combine($staticIphWeekKeys, $iphRow['values']);
+        }
+        unset($iphRow);
+
+        $iphMonthNames = [
+            1 => 'Januari',
+            2 => 'Februari',
+            3 => 'Maret',
+            4 => 'April',
+            5 => 'Mei',
+            6 => 'Juni',
+            7 => 'Juli',
+            8 => 'Agustus',
+            9 => 'September',
+            10 => 'Oktober',
+            11 => 'November',
+            12 => 'Desember',
+        ];
+        $storedIphReports = collect();
+        if ($activeTab === 'sekarkijang') {
+            $iphReportColumns = [
+                'period_date',
+                'week_of_month',
+                'regency_code',
+                'regency_name',
+                'iph_change',
+                'status',
+            ];
+            if (\Illuminate\Support\Facades\Schema::hasColumn('iph_reports', 'data_source')) {
+                $iphReportColumns[] = 'data_source';
+            }
+
+            $storedIphReports = DB::table('iph_reports')
+                ->whereNotNull('week_of_month')
+                ->orderBy('period_date')
+                ->orderBy('week_of_month')
+                ->get($iphReportColumns);
+        }
+        foreach ($storedIphReports as $report) {
+            $weekOfMonth = (int) $report->week_of_month;
+            if ($weekOfMonth < 1 || $weekOfMonth > 5) {
+                continue;
+            }
+
+            $period = \Carbon\Carbon::parse($report->period_date);
+            $weekKey = $period->format('Y-m').'-'.sprintf('%02d', $weekOfMonth);
+            $iphWeekPeriods[$weekKey] ??= 'M'.$weekOfMonth.' '.$iphMonthNames[$period->month].' '.$period->year;
+        }
+        ksort($iphWeekPeriods);
+        $orderedIphWeekKeys = array_keys($iphWeekPeriods);
+        $iphWeekColumns = array_values($iphWeekPeriods);
+        $iphSummaryByCode = [];
+        foreach ($iphWeeklySummary as $iphRow) {
+            $iphRow['values'] = array_replace(
+                array_fill_keys($orderedIphWeekKeys, null),
+                $iphRow['values']
+            );
+            $iphSummaryByCode[$iphRow['code']] = $iphRow;
+        }
+
+        foreach ($storedIphReports as $report) {
+            if ($report->iph_change === null) {
+                continue;
+            }
+
+            $weekOfMonth = (int) $report->week_of_month;
+            if ($weekOfMonth < 1 || $weekOfMonth > 5) {
+                continue;
+            }
+
+            $code = (string) $report->regency_code;
+            $dataSource = $report->data_source ?? null;
+            if (! isset($iphSummaryByCode[$code])) {
+                $iphSummaryByCode[$code] = [
+                    'code' => $code,
+                    'name' => $report->regency_name,
+                    'values' => array_fill_keys($orderedIphWeekKeys, null),
+                    'type' => $report->status ?: 'Aktual',
+                    'source' => $dataSource ?: 'Data IPH tersimpan',
+                ];
+            }
+
+            $period = \Carbon\Carbon::parse($report->period_date);
+            $weekKey = $period->format('Y-m').'-'.sprintf('%02d', $weekOfMonth);
+            $iphSummaryByCode[$code]['values'][$weekKey] = (float) $report->iph_change;
+            if ($report->status !== null && $report->status !== '') {
+                $iphSummaryByCode[$code]['type'] = $report->status;
+            }
+            if ($dataSource !== null && $dataSource !== '') {
+                $iphSummaryByCode[$code]['source'] = $dataSource;
+            }
+        }
+
+        $iphWeeklySummary = array_values($iphSummaryByCode);
+        foreach ($iphWeeklySummary as &$iphRow) {
+            $iphRow['values'] = array_values($iphRow['values']);
             $iphValues = array_values(array_filter($iphRow['values'], 'is_numeric'));
-            $iphRow['average'] = round(array_sum($iphValues) / count($iphValues), 2);
-            $iphRow['highest'] = max($iphValues);
-            $iphRow['lowest'] = min($iphValues);
+            $iphRow['average'] = $iphValues === [] ? 0 : round(array_sum($iphValues) / count($iphValues), 2);
+            $iphRow['highest'] = $iphValues === [] ? 0 : max($iphValues);
+            $iphRow['lowest'] = $iphValues === [] ? 0 : min($iphValues);
         }
         unset($iphRow);
 
@@ -506,14 +642,15 @@ class DashboardController extends Controller
         $sekarkijangSitubondoSource = 'SP2KP';
         if ($activeTab === 'sekarkijang') {
             $latestRegionalCommodity = null;
-            $sekarkijangCommodityOptions = DB::table('harga_pasar')
+            $panjiCommodityOptions = DB::table('harga_pasar')
                 ->where('nama_pasar', 'LIKE', '%Panji%')
                 ->where('tanggal_dibuat', '<=', $today->toDateString())
                 ->distinct()
                 ->orderBy('nama_barang')
                 ->pluck('nama_barang');
+            $sp2kpCommodityOptions = collect();
             if (\Illuminate\Support\Facades\Schema::hasTable('monitoring_sp2kp_prices')) {
-                $sekarkijangCommodityOptions = $sekarkijangCommodityOptions->merge(
+                $sp2kpCommodityOptions = $sp2kpCommodityOptions->merge(
                     DB::table('monitoring_sp2kp_prices')
                         ->where('price_date', '<=', $today->toDateString())
                         ->distinct()
@@ -525,13 +662,15 @@ class DashboardController extends Controller
                     ->orderByDesc('updated_at')
                     ->orderByDesc('id')
                     ->value('commodity_name');
-                $sekarkijangCommodityOptions = $sekarkijangCommodityOptions->merge(
+                $sp2kpCommodityOptions = $sp2kpCommodityOptions->merge(
                     DB::table('sekarkijang_region_prices')
                         ->distinct()
                         ->pluck('commodity_name')
                 );
             }
-            $sekarkijangCommodityOptions = $sekarkijangCommodityOptions
+            $sekarkijangCommodityOptions = ($sp2kpCommodityOptions->isNotEmpty()
+                ? $sp2kpCommodityOptions
+                : $panjiCommodityOptions)
                 ->filter(fn ($name) => is_string($name) && $name !== '')
                 ->unique()
                 ->sort()
@@ -548,8 +687,11 @@ class DashboardController extends Controller
                 ->groupBy('nama_barang')
                 ->map(fn ($records) => (float) $records->last()->average_price)
                 ->sortDesc();
-            $defaultComparisonCommodity = $latestRegionalCommodity
-                ?? $rankedCommodities->keys()->first();
+            $defaultComparisonCommodity = in_array($latestRegionalCommodity, $sekarkijangCommodityOptions, true)
+                ? $latestRegionalCommodity
+                : $rankedCommodities->keys()->first(
+                    fn ($name) => in_array($name, $sekarkijangCommodityOptions, true)
+                );
             $defaultComparisonCommodity ??= $sekarkijangCommodityOptions[0] ?? null;
             $requestedComparisonCommodity = $request->input('sekarkijang_commodity');
             $sekarkijangSelectedCommodity = in_array($requestedComparisonCommodity, $sekarkijangCommodityOptions, true)
@@ -576,12 +718,12 @@ class DashboardController extends Controller
 
             if ($sekarkijangSelectedCommodity !== null) {
                 $regionColors = [
-                    '3512' => '#3b82f6',
+                    '3512' => '#f79646',
                     '3511' => '#c0504d',
                     '3510' => '#9bbb59',
                     '3509' => '#8064a2',
                     '3513' => '#4bacc6',
-                    '3574' => '#f79646',
+                    '3574' => '#3b82f6',
                     '3508' => '#95b3d7',
                 ];
                 $localPrices = collect();

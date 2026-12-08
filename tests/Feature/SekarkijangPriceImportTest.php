@@ -202,6 +202,35 @@ class SekarkijangPriceImportTest extends DashboardTestCase
             ->assertDontSee('"label":"Kabupaten Situbondo (Pasar Panji)"', false);
     }
 
+    public function test_sekarkijang_commodity_options_use_sp2kp_names_when_available(): void
+    {
+        DB::table('harga_pasar')->insert([
+            'nama_pasar' => 'Pasar Rakyat Panji',
+            'nama_barang' => 'Minyak Goreng Curah',
+            'harga' => 18000,
+            'tanggal_dibuat' => '2026-11-01',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        DB::table('monitoring_sp2kp_prices')->insert([
+            'market_name' => 'Situbondo',
+            'commodity_name' => 'Minyak Goreng Sawit Curah',
+            'unit' => 'lt',
+            'price' => 18000,
+            'price_date' => '2026-11-01',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $this->get('/?tab=sekarkijang&start_date=2026-11-01&end_date=2026-11-01')
+            ->assertOk()
+            ->assertSee(
+                '<option value="Minyak Goreng Sawit Curah" selected>Minyak Goreng Sawit Curah</option>',
+                false
+            )
+            ->assertDontSee('<option value="Minyak Goreng Curah"', false);
+    }
+
     public function test_latest_uploaded_region_data_is_selected_on_a_fresh_dashboard_visit(): void
     {
         DB::table('sekarkijang_region_prices')->insert([

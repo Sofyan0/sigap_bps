@@ -5,8 +5,34 @@
                 <i class="fa-solid fa-table text-amber-500"></i>
                 Rekapitulasi Nilai Perubahan IPH Mingguan
             </h3>
-            <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Wilayah Tapal Kuda - periode M4 September sampai M5 Oktober 2026 (%)</p>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                Wilayah Tapal Kuda - periode {{ $iphWeekColumns[0] ?? 'belum tersedia' }} sampai {{ $iphWeekColumns[count($iphWeekColumns) - 1] ?? 'belum tersedia' }} (%)
+            </p>
         </div>
+    </div>
+
+    @if(session('iph_success'))
+        <div class="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+            {{ session('iph_success') }}
+        </div>
+    @endif
+    @error('iph_file')
+        <div class="rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs font-semibold text-red-600 dark:text-red-400">
+            {{ $message }}
+        </div>
+    @enderror
+
+    <div class="flex flex-col gap-3 rounded-xl border border-slate-200 dark:border-slate-700 p-3 sm:flex-row sm:items-center sm:justify-between">
+        <p class="text-[11px] text-slate-500 dark:text-slate-400 sm:max-w-[58%]">
+            Unggah Excel nilai IPH. Kolom wajib: Kode BPS, Kabupaten/Kota, dan periode seperti “M1 November 2026”. Nilai diisi angka (contoh 1,13); kolom Tipe dan Sumber bersifat opsional.
+        </p>
+        <form method="POST" action="{{ route('sekarkijang-iph.upload') }}" enctype="multipart/form-data" class="flex w-full min-w-0 flex-col gap-2 sm:w-auto sm:flex-1 sm:flex-row sm:items-center sm:justify-end">
+            @csrf
+            <input type="file" name="iph_file" accept=".csv,.txt,.xls,.xlsx" required class="w-full min-w-0 text-xs text-slate-600 sm:max-w-[270px] file:mr-2 file:rounded-lg file:border-0 file:bg-slate-100 file:px-3 file:py-2 file:text-xs file:font-semibold dark:text-slate-300 dark:file:bg-slate-700">
+            <button type="submit" class="w-full shrink-0 rounded-xl bg-amber-500 px-4 py-2 text-xs font-bold text-white shadow transition hover:bg-amber-400 sm:w-auto">
+                <i class="fa-solid fa-file-arrow-up mr-1"></i> Upload Nilai IPH
+            </button>
+        </form>
     </div>
 
     <div class="border-b border-slate-200 dark:border-slate-700 pb-4">
@@ -47,8 +73,8 @@
                         <td class="border-b border-r border-slate-200 dark:border-slate-700 px-3 py-2.5 font-mono text-slate-600 dark:text-slate-300">{{ $row['code'] }}</td>
                         <th scope="row" class="border-b border-r border-slate-200 dark:border-slate-700 px-3 py-2.5 text-left text-slate-800 dark:text-white whitespace-nowrap">{{ $row['name'] }}</th>
                         @foreach($row['values'] as $value)
-                            <td class="border-b border-r border-slate-200 dark:border-slate-700 px-3 py-2.5 text-right tabular-nums {{ $value > 0 ? 'text-red-600 dark:text-red-400' : ($value < 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-500') }}">
-                                {{ number_format((float) $value, 2, ',', '.') }}
+                            <td class="border-b border-r border-slate-200 dark:border-slate-700 px-3 py-2.5 text-right tabular-nums {{ is_numeric($value) ? ($value > 0 ? 'text-red-600 dark:text-red-400' : ($value < 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-500')) : 'text-slate-400' }}">
+                                {{ is_numeric($value) ? number_format((float) $value, 2, ',', '.') : '—' }}
                             </td>
                         @endforeach
                         <td class="border-b border-r border-slate-200 dark:border-slate-700 px-3 py-2.5 text-right font-bold tabular-nums text-slate-800 dark:text-white">{{ number_format($row['average'], 2, ',', '.') }}</td>

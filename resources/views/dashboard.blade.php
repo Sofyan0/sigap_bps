@@ -395,6 +395,19 @@
                 ? $sp2kpCommodityData
                 : $sikepoCommodityData;
             $commoditiesMaster = [];
+            $monitoringReferenceDate = collect($sourceCommodityData)
+                ->flatMap(fn ($commodity) => array_keys($commodity['prices']))
+                ->filter(fn ($priceDate) => $priceDate >= $startDate && $priceDate <= $endDate)
+                ->max();
+            $averagePriceForDates = static function (array $prices, string $rangeStart, string $rangeEnd): ?float {
+                $periodPrices = array_filter(
+                    $prices,
+                    fn ($priceDate) => $priceDate >= $rangeStart && $priceDate <= $rangeEnd,
+                    ARRAY_FILTER_USE_KEY
+                );
+
+                return $periodPrices === [] ? null : array_sum($periodPrices) / count($periodPrices);
+            };
 
             foreach ($sourceCommodityData as $name => $commodity) {
                 $periodPrices = array_filter(
@@ -413,6 +426,23 @@
                 $previousPrice = count($priceValues) > 1
                     ? $priceValues[count($priceValues) - 2]
                     : null;
+                $referenceDate = \Carbon\Carbon::parse($monitoringReferenceDate);
+                $previousMonthEnd = $referenceDate->copy()->startOfMonth()->subDay();
+                $previousMonthAverage = $averagePriceForDates(
+                    $commodity['prices'],
+                    $previousMonthEnd->copy()->startOfMonth()->toDateString(),
+                    $previousMonthEnd->toDateString()
+                );
+                $weeklyAverage = $averagePriceForDates(
+                    $commodity['prices'],
+                    $referenceDate->copy()->startOfWeek(\Carbon\Carbon::MONDAY)->toDateString(),
+                    $referenceDate->toDateString()
+                );
+                $currentMonthAverage = $averagePriceForDates(
+                    $commodity['prices'],
+                    $referenceDate->copy()->startOfMonth()->toDateString(),
+                    $referenceDate->toDateString()
+                );
                 $strategicName = $hapReferenceNames[$name] ?? $name;
                 $strategicCommodity = $strategicCommodities->get($strategicName);
 
@@ -427,6 +457,17 @@
                     'change' => $previousPrice === null
                         ? 0
                         : round((($latestPrice - $previousPrice) / $previousPrice) * 100, 1),
+                    'previous_month_average' => $previousMonthAverage,
+                    'real_change' => $previousMonthAverage !== null
+                        && $previousMonthAverage > 0
+                        && $weeklyAverage !== null
+                        ? round((($weeklyAverage / $previousMonthAverage) - 1) * 100, 1)
+                        : null,
+                    'cumulative_change' => $previousMonthAverage !== null
+                        && $previousMonthAverage > 0
+                        && $currentMonthAverage !== null
+                        ? round((($currentMonthAverage / $previousMonthAverage) - 1) * 100, 1)
+                        : null,
                     'status' => $strategicCommodity['status'] ?? 'Acuan HAP tidak tersedia',
                     'date' => $latestDate,
                 ];
@@ -889,13 +930,13 @@
                     { 
                         label: 'IPH Situbondo (MoM)', 
                         data: [1.5, 0.2, -0.4, 0.6, 0.1, -0.5, 1.4, 0.4, 1.8, 0.2, -0.4], 
-                        borderColor: '#ef4444', 
-                        backgroundColor: '#ef4444', 
+                        borderColor: '#f79646', 
+                        backgroundColor: '#f79646', 
                         borderWidth: 3,
                         pointRadius: 5,
                         pointHoverRadius: 8,
                         pointBackgroundColor: '#ffffff',
-                        pointBorderColor: '#ef4444',
+                        pointBorderColor: '#f79646',
                         pointBorderWidth: 3,
                         tension: 0.4 
                     },
@@ -955,8 +996,8 @@
                     { 
                         label: 'IPH Kota Probolinggo (MoM)', 
                         data: [0.3, 0.2, 0.0, 0.3, 0.1, 0.0, 0.4, 0.2, 0.3, 0.1, 0.0], 
-                        borderColor: '#10b981', 
-                        backgroundColor: '#10b981', 
+                        borderColor: '#3b82f6', 
+                        backgroundColor: '#3b82f6', 
                         borderWidth: 2,
                         pointRadius: 4,
                         tension: 0.4 
@@ -1086,12 +1127,12 @@
                     return label.replace('September', 'Sep').replace('Oktober', 'Okt');
                 });
                 const iphSeriesColors = {
-                    '3512': '#4472c4',
+                    '3512': '#f79646',
                     '3511': '#c0504d',
                     '3510': '#9bbb59',
                     '3509': '#8064a2',
                     '3513': '#4bacc6',
-                    '3574': '#f79646',
+                    '3574': '#3b82f6',
                     '3508': '#95b3d7'
                 };
                 const iphWeeklyDatasets = iphWeeklyRows
