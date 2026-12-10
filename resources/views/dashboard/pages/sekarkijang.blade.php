@@ -131,7 +131,7 @@
                             @php
                                 $value = $row['values'][$weekIndex] ?? null;
                             @endphp
-                            <td class="border-b border-r border-slate-200 dark:border-slate-700 px-4 py-5 text-center tabular-nums {{ is_numeric($value) ? ($value > 0 ? 'text-red-600 dark:text-red-400' : ($value < 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-500')) : 'text-slate-400' }}">
+                            <td class="border-b border-r border-slate-200 dark:border-slate-700 px-4 py-5 text-center tabular-nums {{ is_numeric($value) ? ($row['code'] === '3512' ? 'text-orange-600 dark:text-orange-400' : 'text-slate-900 dark:text-white') : 'text-slate-400' }}">
                                 {{ is_numeric($value) ? number_format((float) $value, 2, ',', '.') : '—' }}
                             </td>
                             @endif

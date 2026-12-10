@@ -18,6 +18,8 @@ class SekarkijangDashboardTest extends DashboardTestCase
             ->assertSee('Bulan & Tahun')
             ->assertSee('Minggu')
             ->assertSee('IPH Kabupaten Situbondo')
+            ->assertSee('px-4 py-5 text-center tabular-nums text-orange-600 dark:text-orange-400">', false)
+            ->assertSee('px-4 py-5 text-center tabular-nums text-slate-900 dark:text-white">', false)
             ->assertSee('September 2026')
             ->assertSee('Oktober 2026')
             ->assertSee('I')
