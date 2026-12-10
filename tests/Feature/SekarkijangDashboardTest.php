@@ -9,25 +9,47 @@ class SekarkijangDashboardTest extends DashboardTestCase
 {
     use RefreshDatabase;
 
-    public function test_sekarkijang_displays_excel_style_weekly_iph_summary(): void
+    public function test_sekarkijang_displays_weekly_iph_details_by_region(): void
     {
         $response = $this->get('/?tab=sekarkijang');
 
         $response->assertOk()
-            ->assertSee('Rekapitulasi Nilai Perubahan IPH Mingguan')
-            ->assertSee('M4 September 2026')
-            ->assertSee('M5 Oktober 2026')
-            ->assertSee('Kabupaten Situbondo')
+            ->assertSee('Rincian Perkembangan IPH Mingguan')
+            ->assertSee('Bulan & Tahun')
+            ->assertSee('Minggu')
+            ->assertSee('IPH Kabupaten Situbondo')
+            ->assertSee('September 2026')
+            ->assertSee('Oktober 2026')
+            ->assertSee('I')
             ->assertSee('1,13')
             ->assertSee('0,27')
             ->assertSee('id="iphWeeklyChart"', false)
             ->assertSee('[1.13,0.8,0.65,0.77,0.62,0.27]', false)
-            ->assertSee('Perubahan IPH (%)')
-            ->assertSee('Kota Probolinggo')
-            ->assertSee('Rata-rata 4 Kab. Tapal Kuda')
-            ->assertSee('Provinsi Jawa Timur')
+            ->assertSee("id: 'iphPointLabels'", false)
+            ->assertSee("mode: 'index'", false)
+            ->assertSee('maxTicksLimit: 7', false)
+            ->assertSee('IPH Kota Probolinggo')
+            ->assertDontSee('IPH Provinsi Jawa Timur')
+            ->assertSee('Komoditas Penyumbang (Kabupaten Situbondo)')
+            ->assertSee('Belum ada data komoditas.')
             ->assertDontSee('id="dashboardFilterForm"', false)
             ->assertDontSee('diestimasi dari data bulanan');
+    }
+
+    public function test_sekarkijang_iph_period_filter_limits_table_weeks(): void
+    {
+        $response = $this->get('/?tab=sekarkijang&iph_start_month=09&iph_start_year=2026&iph_end_month=09&iph_end_year=2026');
+
+        $response->assertOk()
+            ->assertSee('Bulan Awal')
+            ->assertSee('Tahun Awal')
+            ->assertSee('Bulan Akhir')
+            ->assertSee('Tahun Akhir')
+            ->assertSee('Filter Periode')
+            ->assertSee('<option value="09" selected>Sep</option>', false)
+            ->assertSee('<option value="2026" selected>2026</option>', false)
+            ->assertSee('data-iph-period="September 2026"', false)
+            ->assertDontSee('data-iph-period="Oktober 2026"', false);
     }
 
     public function test_sekarkijang_week_filter_stays_selected_after_filtering_dates(): void

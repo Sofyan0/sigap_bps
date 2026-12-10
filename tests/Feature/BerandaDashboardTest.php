@@ -53,8 +53,15 @@ class BerandaDashboardTest extends DashboardTestCase
             ->assertSee('1 Komoditas')
             ->assertSee('2 Komoditas')
             ->assertSee('0,00%')
+            ->assertSee("summaryModal = 'up'", false)
+            ->assertSee("summaryModal = 'down'", false)
+            ->assertSee('Rincian Perubahan Harga Komoditas')
+            ->assertSee('Komoditas Naik')
+            ->assertSee('Komoditas Turun')
+            ->assertSee('+Rp 10')
+            ->assertSee('-Rp 20')
             ->assertDontSee('3 Komoditas');
-    }
+    } 
 
     public function test_beranda_summary_compares_with_the_latest_price_before_the_selected_range(): void
     {

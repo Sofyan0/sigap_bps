@@ -152,6 +152,8 @@ class DashboardController extends Controller
             'commodities_up' => 0,
             'commodities_down' => 0,
             'commodities_monitored' => 0,
+            'commodity_changes' => [],
+            'monitored_details' => [],
         ];
 
         if ($activeTab === 'analisis') {
@@ -245,6 +247,7 @@ class DashboardController extends Controller
                     ->where($dateColumn, '<=', $dashboardEndDate)
                     ->when($selectedPriceCommodity !== 'all', fn ($query) => $query->where($commodityColumn, $selectedPriceCommodity))
                     ->groupBy($commodityColumn, $dateColumn)
+                    ->orderBy($commodityColumn)
                     ->orderBy($dateColumn)
                     ->get()
                     ->groupBy('commodity_name');
@@ -281,16 +284,37 @@ class DashboardController extends Controller
                 }
 
                 $berandaSummary['commodities_monitored']++;
+                $commodityName = (string) $dailyPrices->first()->commodity_name;
                 $startPrice = $dailyPrices
                     ->filter(fn ($price) => $price->price_date <= $dashboardStartDate)
                     ->last() ?? $pricesInRange->first();
                 $endPrice = $pricesInRange->last();
+                $changeDetail = [
+                    'commodity' => $commodityName,
+                    'start_date' => $startPrice->price_date,
+                    'start_price' => (float) $startPrice->average_price,
+                    'end_date' => $endPrice->price_date,
+                    'end_price' => (float) $endPrice->average_price,
+                    'price_change' => null,
+                    'percentage_change' => null,
+                    'direction' => 'no_comparison',
+                ];
+
                 if ((float) $startPrice->average_price <= 0 || $startPrice->price_date === $endPrice->price_date) {
+                    $berandaSummary['monitored_details'][] = $changeDetail;
                     continue;
                 }
 
-                $percentageChange = (((float) $endPrice->average_price - (float) $startPrice->average_price) / (float) $startPrice->average_price) * 100;
+                $priceChange = (float) $endPrice->average_price - (float) $startPrice->average_price;
+                $percentageChange = ($priceChange / (float) $startPrice->average_price) * 100;
                 $percentageChanges[] = $percentageChange;
+                $changeDetail['price_change'] = $priceChange;
+                $changeDetail['percentage_change'] = $percentageChange;
+                $changeDetail['direction'] = $percentageChange > 0
+                    ? 'up'
+                    : ($percentageChange < 0 ? 'down' : 'stable');
+                $berandaSummary['commodity_changes'][] = $changeDetail;
+                $berandaSummary['monitored_details'][] = $changeDetail;
 
                 if ($percentageChange > 0) {
                     $berandaSummary['commodities_up']++;
@@ -464,12 +488,16 @@ class DashboardController extends Controller
                 'iph_change',
                 'status',
             ];
+            if (\Illuminate\Support\Facades\Schema::hasColumn('iph_reports', 'main_commodities')) {
+                $iphReportColumns[] = 'main_commodities';
+            }
             if (\Illuminate\Support\Facades\Schema::hasColumn('iph_reports', 'data_source')) {
                 $iphReportColumns[] = 'data_source';
             }
 
             $storedIphReports = DB::table('iph_reports')
                 ->whereNotNull('week_of_month')
+                ->whereIn('regency_code', ['3512', '3511', '3510', '3509', '3513', '3574', '3508'])
                 ->orderBy('period_date')
                 ->orderBy('week_of_month')
                 ->get($iphReportColumns);
@@ -496,6 +524,7 @@ class DashboardController extends Controller
             $iphSummaryByCode[$iphRow['code']] = $iphRow;
         }
 
+        $iphCommodityContributions = [];
         foreach ($storedIphReports as $report) {
             if ($report->iph_change === null) {
                 continue;
@@ -521,6 +550,10 @@ class DashboardController extends Controller
             $period = \Carbon\Carbon::parse($report->period_date);
             $weekKey = $period->format('Y-m').'-'.sprintf('%02d', $weekOfMonth);
             $iphSummaryByCode[$code]['values'][$weekKey] = (float) $report->iph_change;
+            $commodityText = $report->main_commodities ?? null;
+            if ($code === '3512' && is_string($commodityText) && trim($commodityText) !== '') {
+                $iphCommodityContributions[$weekKey] = $commodityText;
+            }
             if ($report->status !== null && $report->status !== '') {
                 $iphSummaryByCode[$code]['type'] = $report->status;
             }
@@ -538,6 +571,72 @@ class DashboardController extends Controller
             $iphRow['lowest'] = $iphValues === [] ? 0 : min($iphValues);
         }
         unset($iphRow);
+
+        $iphMonthOptions = [
+            1 => 'Jan',
+            2 => 'Feb',
+            3 => 'Mar',
+            4 => 'Apr',
+            5 => 'Mei',
+            6 => 'Jun',
+            7 => 'Jul',
+            8 => 'Agu',
+            9 => 'Sep',
+            10 => 'Okt',
+            11 => 'Nov',
+            12 => 'Des',
+        ];
+        $availableIphMonthPeriods = array_map(
+            static fn ($weekKey) => substr($weekKey, 0, 7),
+            $orderedIphWeekKeys
+        );
+        $firstIphMonthPeriod = $availableIphMonthPeriods[0];
+        $lastIphMonthPeriod = $availableIphMonthPeriods[count($availableIphMonthPeriods) - 1];
+        $iphYearOptions = array_map(
+            'strval',
+            range((int) substr($firstIphMonthPeriod, 0, 4), (int) substr($lastIphMonthPeriod, 0, 4))
+        );
+        $validIphMonthValues = array_map(
+            static fn ($month) => sprintf('%02d', $month),
+            array_keys($iphMonthOptions)
+        );
+        $defaultIphStartMonth = substr($firstIphMonthPeriod, 5, 2);
+        $defaultIphStartYear = substr($firstIphMonthPeriod, 0, 4);
+        $defaultIphEndMonth = substr($lastIphMonthPeriod, 5, 2);
+        $defaultIphEndYear = substr($lastIphMonthPeriod, 0, 4);
+        $requestedIphStartMonth = $request->query('iph_start_month');
+        $requestedIphStartYear = $request->query('iph_start_year');
+        $requestedIphEndMonth = $request->query('iph_end_month');
+        $requestedIphEndYear = $request->query('iph_end_year');
+        $iphStartMonth = is_string($requestedIphStartMonth)
+            && in_array($requestedIphStartMonth, $validIphMonthValues, true)
+                ? $requestedIphStartMonth
+                : $defaultIphStartMonth;
+        $iphStartYear = is_string($requestedIphStartYear)
+            && in_array($requestedIphStartYear, $iphYearOptions, true)
+                ? $requestedIphStartYear
+                : $defaultIphStartYear;
+        $iphEndMonth = is_string($requestedIphEndMonth)
+            && in_array($requestedIphEndMonth, $validIphMonthValues, true)
+                ? $requestedIphEndMonth
+                : $defaultIphEndMonth;
+        $iphEndYear = is_string($requestedIphEndYear)
+            && in_array($requestedIphEndYear, $iphYearOptions, true)
+                ? $requestedIphEndYear
+                : $defaultIphEndYear;
+        $iphFilterStartPeriod = $iphStartYear.'-'.$iphStartMonth;
+        $iphFilterEndPeriod = $iphEndYear.'-'.$iphEndMonth;
+        $iphStartMonthLabel = $iphMonthOptions[(int) $iphStartMonth];
+        $iphEndMonthLabel = $iphMonthOptions[(int) $iphEndMonth];
+        $iphTableWeekIndices = [];
+        foreach ($orderedIphWeekKeys as $weekIndex => $weekKey) {
+            $weekPeriod = substr($weekKey, 0, 7);
+            if ($weekPeriod < $iphFilterStartPeriod || $weekPeriod > $iphFilterEndPeriod) {
+                continue;
+            }
+
+            $iphTableWeekIndices[] = $weekIndex;
+        }
 
         // Master Market Data
         $allMarkets = [
@@ -828,6 +927,9 @@ class DashboardController extends Controller
             'selectedRegion', 'selectedMarket', 'selectedCommodity',
             'allMarkets', 'filteredMarkets', 'chartData',
             'iphWeekColumns', 'iphWeeklySummary',
+            'iphMonthOptions', 'iphYearOptions', 'iphStartMonth', 'iphStartYear',
+            'iphEndMonth', 'iphEndYear', 'iphStartMonthLabel', 'iphEndMonthLabel',
+            'iphTableWeekIndices', 'iphCommodityContributions', 'orderedIphWeekKeys',
             'marketsLocation', 'totalUp', 'totalDown', 'totalStable',
             'trendStartDate', 'trendEndDate', 'trendCommodity', 'ewsAssessment',
             'analysisRun', 'analysisForecasts', 'analysisCommodity', 'analysisHistory',

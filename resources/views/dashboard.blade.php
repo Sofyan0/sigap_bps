@@ -23,6 +23,7 @@
 
     <style>
         body { font-family: 'Plus Jakarta Sans', sans-serif; }
+        [x-cloak] { display: none !important; }
         #map, .map-container { height: 280px; width: 100%; border-radius: 1rem; z-index: 1; }
         .dark input[type="date"]::-webkit-calendar-picker-indicator { filter: invert(1); opacity: 0.7; cursor: pointer; }
         .sidebar-bg { background: linear-gradient(180deg, #0f172a 0%, #1e293b 100%); }
@@ -601,7 +602,7 @@
         <div class="p-3 border-t border-slate-800/80 bg-slate-950/40">
             <div class="flex items-center justify-between text-xs text-slate-400">
                 <span class="flex items-center gap-1.5 font-semibold">
-                    <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span> MySQL Active
+                    <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span> BPS Kabupaten Situbondo
                 </span>
                 <button onclick="toggleTheme()" class="text-amber-400 hover:text-amber-300">
                     <i id="themeIcon" class="fa-solid fa-moon"></i>
@@ -1124,7 +1125,11 @@
             if (ctxIphWeekly) {
                 const iphWeeklyRows = @json($iphWeeklySummary);
                 const iphWeekLabels = @json($iphWeekColumns).map(function(label) {
-                    return label.replace('September', 'Sep').replace('Oktober', 'Okt');
+                    return label
+                        .replace('September', 'Sep')
+                        .replace('Oktober', 'Okt')
+                        .replace('November', 'Nov')
+                        .replace('Desember', 'Des');
                 });
                 const iphSeriesColors = {
                     '3512': '#f79646',
@@ -1148,12 +1153,47 @@
                             backgroundColor: color,
                             pointBackgroundColor: color,
                             pointBorderColor: color,
-                            borderWidth: 2,
-                            pointRadius: 3,
+                            borderWidth: 3,
+                            pointRadius: 2,
                             pointHoverRadius: 5,
-                            tension: 0
+                            tension: 0.12
                         };
                     });
+
+                const iphPointLabels = {
+                    id: 'iphPointLabels',
+                    afterDatasetsDraw: function(chart) {
+                        const context = chart.ctx;
+                        chart.data.datasets.forEach(function(dataset, datasetIndex) {
+                            const points = chart.getDatasetMeta(datasetIndex).data;
+                            points.forEach(function(point, pointIndex) {
+                                const value = dataset.data[pointIndex];
+                                if (value === null || value === undefined || !Number.isFinite(Number(value))) {
+                                    return;
+                                }
+
+                                const label = Number(value).toLocaleString('id-ID', {
+                                    minimumFractionDigits: 2,
+                                    maximumFractionDigits: 2
+                                });
+                                const x = point.x;
+                                const y = point.y + (datasetIndex % 2 === 0 ? -11 : 11);
+
+                                context.save();
+                                context.font = '600 10px sans-serif';
+                                context.textAlign = 'center';
+                                context.textBaseline = 'middle';
+                                const labelWidth = context.measureText(label).width + 8;
+                                const labelHeight = 16;
+                                context.fillStyle = dataset.borderColor;
+                                context.fillRect(x - (labelWidth / 2), y - (labelHeight / 2), labelWidth, labelHeight);
+                                context.fillStyle = '#ffffff';
+                                context.fillText(label, x, y);
+                                context.restore();
+                            });
+                        });
+                    }
+                };
 
                 new Chart(ctxIphWeekly.getContext('2d'), {
                     type: 'line',
@@ -1161,23 +1201,42 @@
                         labels: iphWeekLabels,
                         datasets: iphWeeklyDatasets
                     },
+                    plugins: [iphPointLabels],
                     options: {
                         responsive: true,
                         maintainAspectRatio: false,
+                        interaction: {
+                            mode: 'index',
+                            intersect: false
+                        },
                         plugins: {
                             legend: {
                                 display: true,
-                                position: ctxIphWeekly.parentElement.clientWidth < 900 ? 'bottom' : 'right',
+                                position: ctxIphWeekly.parentElement.clientWidth < 900 ? 'bottom' : 'top',
+                                align: 'end',
                                 labels: {
-                                    boxWidth: 12,
-                                    padding: 14,
+                                    usePointStyle: true,
+                                    pointStyle: 'circle',
+                                    boxWidth: 9,
+                                    padding: 10,
                                     color: isDark ? '#cbd5e1' : '#334155',
-                                    font: { size: 11 }
+                                    font: { size: 10 }
                                 }
                             },
                             tooltip: {
+                                backgroundColor: isDark ? '#1e293b' : '#ffffff',
+                                titleColor: isDark ? '#f8fafc' : '#0f172a',
+                                bodyColor: isDark ? '#e2e8f0' : '#334155',
+                                borderColor: isDark ? '#475569' : '#e2e8f0',
+                                borderWidth: 1,
+                                padding: 12,
+                                usePointStyle: true,
                                 callbacks: {
                                     label: function(context) {
+                                        if (context.raw === null || context.raw === undefined) {
+                                            return context.dataset.label + ': —';
+                                        }
+
                                         return context.dataset.label + ': ' + Number(context.raw).toLocaleString('id-ID', {
                                             minimumFractionDigits: 2,
                                             maximumFractionDigits: 2
@@ -1188,30 +1247,25 @@
                         },
                         scales: {
                             x: {
-                                title: {
-                                    display: true,
-                                    text: 'Periode Minggu',
-                                    color: isDark ? '#cbd5e1' : '#334155',
-                                    font: { weight: 'bold' }
-                                },
-                                grid: { color: isDark ? '#334155' : '#e2e8f0' },
+                                grid: { display: false },
                                 ticks: {
                                     color: isDark ? '#94a3b8' : '#475569',
-                                    font: { size: 10 }
+                                    font: { size: 10 },
+                                    maxRotation: 0,
+                                    autoSkip: true,
+                                    maxTicksLimit: 16
                                 }
                             },
                             y: {
-                                min: 0,
-                                max: 1.8,
                                 title: {
                                     display: true,
                                     text: 'Perubahan IPH (%)',
                                     color: isDark ? '#cbd5e1' : '#334155',
                                     font: { weight: 'bold' }
                                 },
-                                grid: { color: isDark ? '#334155' : '#9ca3af' },
+                                grid: { color: isDark ? '#334155' : '#e2e8f0' },
                                 ticks: {
-                                    stepSize: 0.2,
+                                    maxTicksLimit: 7,
                                     callback: function(value) {
                                         return Number(value).toLocaleString('id-ID', {
                                             minimumFractionDigits: 2,

@@ -56,12 +56,23 @@ class IphImportController extends Controller
         12 => 'Desember',
     ];
 
+    private const CONTRIBUTION_REGION_NAMES = [
+        '3512' => 'Kabupaten Situbondo',
+        '3511' => 'Kabupaten Bondowoso',
+        '3510' => 'Kabupaten Banyuwangi',
+        '3509' => 'Kabupaten Jember',
+        '3513' => 'Kabupaten Probolinggo',
+        '3574' => 'Kota Probolinggo',
+        '3508' => 'Kabupaten Lumajang',
+    ];
+
     public function store(Request $request)
     {
         $validated = $request->validate([
             'iph_file' => 'required|file|mimes:csv,txt,xls,xlsx|max:10240',
+            'iph_period' => 'nullable|string|max:40',
         ]);
-        $records = $this->parseUpload($validated['iph_file']->getRealPath());
+        $records = $this->parseUpload($validated['iph_file']->getRealPath(), $validated['iph_period'] ?? null);
 
         if ($records === []) {
             throw ValidationException::withMessages([
@@ -98,7 +109,7 @@ class IphImportController extends Controller
             ->with('iph_success', count($records).' nilai IPH berhasil diimpor.');
     }
 
-    private function parseUpload(string $path): array
+    private function parseUpload(string $path, ?string $iphPeriod): array
     {
         try {
             $workbook = IOFactory::load($path);
@@ -110,6 +121,7 @@ class IphImportController extends Controller
 
         $header = null;
         $sheetRows = [];
+        $format = 'weekly';
         foreach ($workbook->getWorksheetIterator() as $worksheet) {
             $rows = $worksheet->toArray(null, true, true, false);
             $header = $this->findHeader($rows);
@@ -117,12 +129,23 @@ class IphImportController extends Controller
                 $sheetRows = $rows;
                 break;
             }
+
+            $header = $this->findContributionHeader($rows);
+            if ($header !== null) {
+                $sheetRows = $rows;
+                $format = 'contributions';
+                break;
+            }
         }
 
         if ($header === null) {
             throw ValidationException::withMessages([
-                'iph_file' => 'Format Excel tidak dikenali. Gunakan kolom Kode BPS, Kabupaten/Kota, dan periode seperti "M1 November 2026".',
+                'iph_file' => 'Format Excel tidak dikenali. Gunakan format nilai IPH lama atau kolom Kabupaten/Kota, Perubahan IPH, dan Komoditas Andil Besar.',
             ]);
+        }
+
+        if ($format === 'contributions') {
+            return $this->parseContributionUpload($sheetRows, $header, $iphPeriod);
         }
 
         $records = [];
@@ -186,6 +209,57 @@ class IphImportController extends Controller
         return array_values($records);
     }
 
+    private function parseContributionUpload(array $rows, array $header, ?string $iphPeriod): array
+    {
+        $week = $this->parseWeekHeader($iphPeriod);
+        if ($week === null) {
+            throw ValidationException::withMessages([
+                'iph_period' => 'Periode wajib diisi dengan format seperti "M1 November 2026" untuk file komoditas.',
+            ]);
+        }
+
+        $records = [];
+        foreach (array_slice($rows, $header['row'] + 1, null, true) as $rowIndex => $row) {
+            $regionName = trim((string) ($row[$header['region']] ?? ''));
+            $iphChange = $this->parseValue($row[$header['iph']] ?? null);
+            $commodities = $this->optionalCell($row, $header['commodities']);
+            if ($regionName === '' && $iphChange === null && $commodities === '') {
+                continue;
+            }
+
+            $regionCode = $this->contributionRegionCode($regionName);
+            if ($regionCode === null) {
+                continue;
+            }
+            if ($iphChange === null || $commodities === '') {
+                throw ValidationException::withMessages([
+                    'iph_file' => 'Perubahan IPH dan Komoditas Andil Besar wajib diisi untuk '.$regionName.' pada baris '.($rowIndex + 1).'.',
+                ]);
+            }
+
+            if (isset($records[$regionCode])) {
+                throw ValidationException::withMessages([
+                    'iph_file' => 'Terdapat data ganda untuk '.$regionName.' pada '.$week['label'].'.',
+                ]);
+            }
+
+            $records[$regionCode] = [
+                'period_date' => $week['period_date'],
+                'week_of_month' => $week['week_of_month'],
+                'regency_code' => $regionCode,
+                'regency_name' => self::CONTRIBUTION_REGION_NAMES[$regionCode],
+                'province_name' => 'Jawa Timur',
+                'iph_change' => $iphChange,
+                'status' => 'Aktual',
+                'main_commodities' => $commodities,
+                'data_source' => 'Unggahan Excel',
+                'updated_at' => now(),
+            ];
+        }
+
+        return array_values($records);
+    }
+
     private function findHeader(array $rows): ?array
     {
         foreach (array_slice($rows, 0, 20, true) as $rowIndex => $row) {
@@ -217,6 +291,47 @@ class IphImportController extends Controller
         }
 
         return null;
+    }
+
+    private function findContributionHeader(array $rows): ?array
+    {
+        foreach (array_slice($rows, 0, 20, true) as $rowIndex => $row) {
+            $headers = array_map(fn ($value) => $this->normalizeHeader($value), $row);
+            $regionIndex = $this->findHeaderIndex($headers, ['kabupatenkota', 'kabupaten', 'regencyname']);
+            $iphIndex = $this->findHeaderIndex($headers, ['perubahaniph', 'iphchange']);
+            $commoditiesIndex = $this->findHeaderIndex($headers, ['komoditasandilbesar', 'komoditaspenyumbang', 'maincommodities']);
+
+            if ($regionIndex !== null && $iphIndex !== null && $commoditiesIndex !== null) {
+                return [
+                    'row' => $rowIndex,
+                    'region' => $regionIndex,
+                    'iph' => $iphIndex,
+                    'commodities' => $commoditiesIndex,
+                ];
+            }
+        }
+
+        return null;
+    }
+
+    private function contributionRegionCode(string $regionName): ?string
+    {
+        $normalizedName = $this->normalizeHeader($regionName);
+        if ($normalizedName === 'kotaprobolinggo') {
+            return '3574';
+        }
+
+        $normalizedName = preg_replace('/^(kabupaten|kab)/', '', $normalizedName) ?? $normalizedName;
+
+        return match ($normalizedName) {
+            'situbondo' => '3512',
+            'bondowoso' => '3511',
+            'banyuwangi' => '3510',
+            'jember' => '3509',
+            'probolinggo' => '3513',
+            'lumajang' => '3508',
+            default => null,
+        };
     }
 
     private function parseWeekHeader(mixed $value): ?array
