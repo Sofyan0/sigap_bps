@@ -43,7 +43,10 @@
         $currentTab = $activeTab ?? request()->query('tab', 'beranda');
         $curRegion = $selectedRegion ?? request()->query('region', 'Situbondo');
         $usingSp2kpData = in_array($currentTab, ['ews', 'stok', 'intervensi', 'analisis', 'laporan'], true);
-        $dataSource = $usingSp2kpData ? 'sp2kp' : request()->query('source', 'sikeppo');
+        $requestedDataSource = request()->query('source', 'sikeppo');
+        $dataSource = $usingSp2kpData
+            ? 'sp2kp'
+            : ($requestedDataSource === 'sikepo' ? 'sikeppo' : $requestedDataSource);
         $sourceDisplayName = $dataSource === 'sp2kp' ? 'SP2KP' : 'SIKEPO';
         
         $today = \Carbon\Carbon::today();

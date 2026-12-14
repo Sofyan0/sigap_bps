@@ -46,6 +46,12 @@ class MonitoringHargaImportController extends Controller
             'target'  => 'required|in:sp2kp,sikepo,sekarkijang',
             'records' => 'required|array|min:1',
         ]);
+        $validated['records'] = array_map(static function (array $record): array {
+            $unit = $record['unit'] ?? null;
+            $record['unit'] = is_string($unit) && trim($unit) !== '' ? trim($unit) : '—';
+
+            return $record;
+        }, $validated['records']);
 
         if ($validated['target'] === 'sp2kp') {
             DB::transaction(function () use ($validated) {

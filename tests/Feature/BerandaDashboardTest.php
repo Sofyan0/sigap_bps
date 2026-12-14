@@ -188,6 +188,29 @@ class BerandaDashboardTest extends DashboardTestCase
             ->assertDontSee('"label":"Beras Medium (Bulog) (SIKEPO)"', false);
     }
 
+    public function test_sikepo_source_alias_uses_exported_prices_instead_of_legacy_market_data(): void
+    {
+        DB::table('monitoring_sikepo_prices')->insert([
+            'market_name' => 'Pasar Rakyat Panji',
+            'commodity_name' => 'Daging Sapi Paha Belakang (Super)',
+            'unit' => 'kg',
+            'price' => 150000,
+            'price_date' => '2026-12-10',
+        ]);
+        DB::table('harga_pasar')->insert([
+            'nama_pasar' => 'Pasar Rakyat Panji',
+            'nama_barang' => 'Daging Sapi Paha Belakang (Super)',
+            'harga' => 376300,
+            'tanggal_dibuat' => '2026-12-10',
+        ]);
+
+        $this->get('/?tab=monitoring_harga&source=sikepo&start_date=2026-12-01&end_date=2026-12-14&date_filter_applied=1&commodity=Daging%20Sapi%20Paha%20Belakang%20(Super)')
+            ->assertOk()
+            ->assertSee('Rp 150.000')
+            ->assertSee('"label":"Daging Sapi Paha Belakang (Super) (SIKEPO)","data":[150000]', false)
+            ->assertDontSee('"data":[376300]', false);
+    }
+
     public function test_sp2kp_monitoring_uses_excel_prices_for_table_and_daily_chart(): void
     {
         $response = $this->get('/?tab=monitoring_harga&source=sp2kp&start_date=2026-11-01&end_date=2026-11-17&date_filter_applied=1&commodity=Cabai%20Rawit%20Merah');
