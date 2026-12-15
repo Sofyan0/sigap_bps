@@ -155,6 +155,48 @@ class BerandaDashboardTest extends DashboardTestCase
             ->assertDontSee('"label":"Komoditas Lain (SIKEPO)"', false);
     }
 
+    public function test_multiple_commodity_filters_are_applied_to_the_chart(): void
+    {
+        DB::table('monitoring_sikepo_prices')->insert([
+            ['market_name' => 'Pasar Rakyat Panji', 'commodity_name' => 'Komoditas Pertama', 'unit' => 'kg', 'price' => 11000, 'price_date' => '2026-10-10'],
+            ['market_name' => 'Pasar Rakyat Panji', 'commodity_name' => 'Komoditas Kedua', 'unit' => 'kg', 'price' => 12000, 'price_date' => '2026-10-10'],
+            ['market_name' => 'Pasar Rakyat Panji', 'commodity_name' => 'Komoditas Tidak Dipilih', 'unit' => 'kg', 'price' => 13000, 'price_date' => '2026-10-10'],
+        ]);
+
+        $query = http_build_query([
+            'tab' => 'beranda',
+            'start_date' => '2026-10-10',
+            'end_date' => '2026-10-10',
+            'commodity' => ['Komoditas Pertama', 'Komoditas Kedua'],
+        ]);
+        $response = $this->get('/?' . $query);
+
+        $response->assertOk()
+            ->assertSee('"label":"Komoditas Pertama (SIKEPO)"', false)
+            ->assertSee('"label":"Komoditas Kedua (SIKEPO)"', false)
+            ->assertDontSee('"label":"Komoditas Tidak Dipilih (SIKEPO)"', false);
+    }
+
+    public function test_beranda_commodity_filter_includes_sp2kp_only_commodities(): void
+    {
+        DB::table('monitoring_sp2kp_prices')->insert([
+            ['market_name' => 'Situbondo', 'commodity_name' => 'Komoditas SP2KP Saja', 'unit' => 'kg', 'price' => 14000, 'price_date' => '2026-10-10'],
+        ]);
+
+        $query = http_build_query([
+            'tab' => 'beranda',
+            'start_date' => '2026-10-10',
+            'end_date' => '2026-10-10',
+            'commodity' => ['Komoditas SP2KP Saja'],
+        ]);
+        $response = $this->get('/?' . $query);
+
+        $response->assertOk()
+            ->assertSee('value="Komoditas SP2KP Saja" data-commodity-option checked', false)
+            ->assertSee('"label":"Komoditas SP2KP Saja (SP2KP)"', false)
+            ->assertDontSee('"label":"Komoditas SP2KP Saja (SIKEPO)"', false);
+    }
+
     public function test_beranda_chart_does_not_carry_forward_prices_without_a_database_record(): void
     {
         DB::table('monitoring_sikepo_prices')->insert([
@@ -182,8 +224,8 @@ class BerandaDashboardTest extends DashboardTestCase
             ->assertSee('Data SIKEPO lokal; ambil harga terbaru untuk rentang tanggal terpilih')
             ->assertSee('Rp 56.000')
             ->assertSee('17 Nov 2026')
-            ->assertSee('<option value="Cabe Rawit Merah" class="bg-white dark:bg-slate-800 text-slate-800 dark:text-white" selected>', false)
-            ->assertSee('<option value="Wortel"', false)
+            ->assertSee('value="Cabe Rawit Merah" data-commodity-option checked', false)
+            ->assertSee('value="Wortel" data-commodity-option', false)
             ->assertSee('"label":"Cabe Rawit Merah (SIKEPO)","data":[40000,43000,43000,45000,45000,45000,57000,57000,50000,50000,52000,50000,50000,null,60000,57000,56000]', false)
             ->assertDontSee('"label":"Beras Medium (Bulog) (SIKEPO)"', false);
     }
@@ -219,8 +261,8 @@ class BerandaDashboardTest extends DashboardTestCase
             ->assertSee('Harga harian berdasarkan laporan SP2KP Situbondo, 1-17 November 2026')
             ->assertSee('Rp 57.000')
             ->assertSee('16 Nov 2026')
-            ->assertSee('<option value="Cabai Rawit Merah" class="bg-white dark:bg-slate-800 text-slate-800 dark:text-white" selected>', false)
-            ->assertSee('<option value="Kacang Hijau"', false)
+            ->assertSee('value="Cabai Rawit Merah" data-commodity-option checked', false)
+            ->assertSee('value="Kacang Hijau" data-commodity-option', false)
             ->assertSee('"label":"Cabai Rawit Merah (SP2KP)","data":[null,43000,43000,45000,45000,45000,null,null,50000,50000,52000,50000,50000,null,null,57000,null]', false)
             ->assertDontSee('"label":"Beras Medium (SP2KP)"', false)
             ->assertDontSee('Kemendag Dummy');

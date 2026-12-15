@@ -53,14 +53,23 @@ class DashboardController extends Controller
         $hasExplicitDateFilter = $request->boolean('date_filter_applied')
             || ($request->hasAny(['start_date', 'end_date'])
                 && ($dashboardStartDate !== $defaultStartDate || $dashboardEndDate !== $today->toDateString()));
-        $selectedPriceCommodity = $request->input('commodity', 'all');
+        $requestedPriceCommodities = $request->input('commodity', []);
+        $requestedPriceCommodities = is_array($requestedPriceCommodities)
+            ? $requestedPriceCommodities
+            : [$requestedPriceCommodities];
+        $selectedPriceCommodities = array_values(array_unique(array_filter(
+            $requestedPriceCommodities,
+            static fn ($commodity) => is_string($commodity)
+                && $commodity !== ''
+                && $commodity !== 'all'
+        )));
         $priceComparisons = $activeTab === 'beranda'
-            ? $this->buildPriceComparisons($dashboardStartDate, $dashboardEndDate, $selectedPriceCommodity)
+            ? $this->buildPriceComparisons($dashboardStartDate, $dashboardEndDate, $selectedPriceCommodities)
             : collect();
         $priceDateQuery = DB::table('harga_pasar')
             ->where('nama_pasar', 'LIKE', '%Panji%');
-        if ($selectedPriceCommodity !== 'all') {
-            $priceDateQuery->where('nama_barang', $selectedPriceCommodity);
+        if ($selectedPriceCommodities !== []) {
+            $priceDateQuery->whereIn('nama_barang', $selectedPriceCommodities);
         }
 
         if (!$hasExplicitDateFilter && !(clone $priceDateQuery)
@@ -85,8 +94,8 @@ class DashboardController extends Controller
             $uploadedPriceQuery = \Illuminate\Support\Facades\Schema::hasTable($monitoringTable)
                 ? DB::table($monitoringTable)
                 : null;
-            if ($selectedPriceCommodity !== 'all') {
-                $uploadedPriceQuery?->where('commodity_name', $selectedPriceCommodity);
+            if ($selectedPriceCommodities !== []) {
+                $uploadedPriceQuery?->whereIn('commodity_name', $selectedPriceCommodities);
             }
 
             $latestUploadedDate = $uploadedPriceQuery?->max('price_date');
@@ -101,9 +110,12 @@ class DashboardController extends Controller
                 $dashboardStartDate,
                 $dashboardEndDate,
                 $selectedRegion,
-                $selectedPriceCommodity
+                $selectedPriceCommodities
             )
             : ['assessment' => null, 'commodity_options' => collect()];
+        $berandaSp2kpCommodityOptions = $activeTab === 'beranda'
+            ? $this->getSp2kpCommodityOptions()
+            : collect();
         $ewsAssessment = $activeTab === 'ews' ? $sp2kpPriceData['assessment'] : null;
         $ewsCommodityOptions = $activeTab === 'ews' ? $sp2kpPriceData['commodity_options'] : collect();
         $stockAssessment = $activeTab === 'stok' ? $sp2kpPriceData['assessment'] : null;
@@ -176,8 +188,8 @@ class DashboardController extends Controller
             $resolveAnalysisCommodity = fn ($name) => $analysisCommodityOptions->contains($name)
                 ? $name
                 : ($analysisCommodityAliases[$name] ?? $name);
-            $requestedAnalysisCommodity = $selectedPriceCommodity !== 'all'
-                ? $selectedPriceCommodity
+            $requestedAnalysisCommodity = count($selectedPriceCommodities) === 1
+                ? $selectedPriceCommodities[0]
                 : $request->input('analysis_commodity');
             $forecastCommodity = $forecastCommodityNames->first(
                 fn ($name) => $analysisCommodityOptions->contains($resolveAnalysisCommodity($name))
@@ -231,7 +243,7 @@ class DashboardController extends Controller
         }
 
         if ($activeTab === 'beranda') {
-            $loadDailyPrices = function (string $table, string $commodityColumn, string $dateColumn, string $priceColumn, string $marketColumn) use ($dashboardEndDate, $selectedPriceCommodity): \Illuminate\Support\Collection {
+            $loadDailyPrices = function (string $table, string $commodityColumn, string $dateColumn, string $priceColumn, string $marketColumn) use ($dashboardEndDate, $selectedPriceCommodities): \Illuminate\Support\Collection {
                 if (! \Illuminate\Support\Facades\Schema::hasTable($table)) {
                     return collect();
                 }
@@ -245,7 +257,7 @@ class DashboardController extends Controller
                     ->where($marketColumn, 'LIKE', '%Panji%')
                     ->where($priceColumn, '>', 0)
                     ->where($dateColumn, '<=', $dashboardEndDate)
-                    ->when($selectedPriceCommodity !== 'all', fn ($query) => $query->where($commodityColumn, $selectedPriceCommodity))
+                    ->when($selectedPriceCommodities !== [], fn ($query) => $query->whereIn($commodityColumn, $selectedPriceCommodities))
                     ->groupBy($commodityColumn, $dateColumn)
                     ->orderBy($commodityColumn)
                     ->orderBy($dateColumn)
@@ -733,7 +745,7 @@ class DashboardController extends Controller
         $chartData = ['labels' => $trendDateLabels, 'datasets' => $chartDatasets];
 
         $sekarkijangCommodityOptions = [];
-        $sekarkijangSelectedCommodity = null;
+        $sekarkijangSelectedCommodities = [];
         $sekarkijangComparisonStartDate = $chartStartDate;
         $sekarkijangComparisonEndDate = $chartEndDate;
         $sekarkijangComparisonLabels = [];
@@ -792,10 +804,19 @@ class DashboardController extends Controller
                     fn ($name) => in_array($name, $sekarkijangCommodityOptions, true)
                 );
             $defaultComparisonCommodity ??= $sekarkijangCommodityOptions[0] ?? null;
-            $requestedComparisonCommodity = $request->input('sekarkijang_commodity');
-            $sekarkijangSelectedCommodity = in_array($requestedComparisonCommodity, $sekarkijangCommodityOptions, true)
-                ? $requestedComparisonCommodity
-                : $defaultComparisonCommodity;
+            $requestedComparisonCommodities = $request->input('sekarkijang_commodity', []);
+            $requestedComparisonCommodities = is_array($requestedComparisonCommodities)
+                ? $requestedComparisonCommodities
+                : [$requestedComparisonCommodities];
+            $sekarkijangSelectedCommodities = collect($requestedComparisonCommodities)
+                ->filter(fn ($commodityName) => is_string($commodityName)
+                    && in_array($commodityName, $sekarkijangCommodityOptions, true))
+                ->unique()
+                ->values()
+                ->all();
+            if ($sekarkijangSelectedCommodities === [] && $defaultComparisonCommodity !== null) {
+                $sekarkijangSelectedCommodities = [$defaultComparisonCommodity];
+            }
             $sekarkijangComparisonStartDate = $hasExplicitDateFilter
                 ? $dashboardStartDate
                 : $chartStartDate;
@@ -803,10 +824,10 @@ class DashboardController extends Controller
                 ? $dashboardEndDate
                 : $today->toDateString();
             if (! $hasExplicitDateFilter
-                && $sekarkijangSelectedCommodity !== null
-                && $sekarkijangSelectedCommodity === $latestRegionalCommodity) {
+                && count($sekarkijangSelectedCommodities) === 1
+                && $sekarkijangSelectedCommodities[0] === $latestRegionalCommodity) {
                 $regionalDateRange = DB::table('sekarkijang_region_prices')
-                    ->where('commodity_name', $sekarkijangSelectedCommodity)
+                    ->where('commodity_name', $sekarkijangSelectedCommodities[0])
                     ->selectRaw('MIN(price_date) as first_date, MAX(price_date) as last_date')
                     ->first();
                 if ($regionalDateRange?->first_date !== null) {
@@ -815,7 +836,7 @@ class DashboardController extends Controller
                 }
             }
 
-            if ($sekarkijangSelectedCommodity !== null) {
+            if ($sekarkijangSelectedCommodities !== []) {
                 $regionColors = [
                     '3512' => '#f79646',
                     '3511' => '#c0504d',
@@ -825,92 +846,112 @@ class DashboardController extends Controller
                     '3574' => '#3b82f6',
                     '3508' => '#95b3d7',
                 ];
-                $localPrices = collect();
-                if (\Illuminate\Support\Facades\Schema::hasTable('monitoring_sp2kp_prices')) {
-                    $localPrices = DB::table('monitoring_sp2kp_prices')
-                        ->select('price_date', DB::raw('AVG(price) as average_price'))
-                        ->where('commodity_name', $sekarkijangSelectedCommodity)
-                        ->whereBetween('price_date', [
-                            $sekarkijangComparisonStartDate,
-                            $sekarkijangComparisonEndDate,
-                        ])
-                        ->groupBy('price_date')
-                        ->get()
-                        ->mapWithKeys(fn ($row) => [(string) $row->price_date => (float) $row->average_price]);
-                }
-                if ($localPrices->isEmpty()) {
-                    $sekarkijangSitubondoSource = 'Pasar Panji';
-                    $localPrices = DB::table('harga_pasar')
-                        ->select('tanggal_dibuat', DB::raw('AVG(harga) as average_price'))
-                        ->where('nama_pasar', 'LIKE', '%Panji%')
-                        ->where('nama_barang', $sekarkijangSelectedCommodity)
-                        ->whereBetween('tanggal_dibuat', [
-                            $sekarkijangComparisonStartDate,
-                            $sekarkijangComparisonEndDate,
-                        ])
-                        ->groupBy('tanggal_dibuat')
-                        ->get()
-                        ->mapWithKeys(fn ($row) => [(string) $row->tanggal_dibuat => (float) $row->average_price]);
+                $pricesByCommodity = [];
+                $comparisonDateKeys = collect();
+                $situbondoSources = [];
+                foreach ($sekarkijangSelectedCommodities as $commodityName) {
+                    $localPrices = collect();
+                    if (\Illuminate\Support\Facades\Schema::hasTable('monitoring_sp2kp_prices')) {
+                        $localPrices = DB::table('monitoring_sp2kp_prices')
+                            ->select('price_date', DB::raw('AVG(price) as average_price'))
+                            ->where('commodity_name', $commodityName)
+                            ->whereBetween('price_date', [
+                                $sekarkijangComparisonStartDate,
+                                $sekarkijangComparisonEndDate,
+                            ])
+                            ->groupBy('price_date')
+                            ->get()
+                            ->mapWithKeys(fn ($row) => [(string) $row->price_date => (float) $row->average_price]);
+                    }
+                    $situbondoSource = 'SP2KP';
+                    if ($localPrices->isEmpty()) {
+                        $situbondoSource = 'Pasar Panji';
+                        $localPrices = DB::table('harga_pasar')
+                            ->select('tanggal_dibuat', DB::raw('AVG(harga) as average_price'))
+                            ->where('nama_pasar', 'LIKE', '%Panji%')
+                            ->where('nama_barang', $commodityName)
+                            ->whereBetween('tanggal_dibuat', [
+                                $sekarkijangComparisonStartDate,
+                                $sekarkijangComparisonEndDate,
+                            ])
+                            ->groupBy('tanggal_dibuat')
+                            ->get()
+                            ->mapWithKeys(fn ($row) => [(string) $row->tanggal_dibuat => (float) $row->average_price]);
+                    }
+
+                    $uploadedPricesByRegion = collect();
+                    if (\Illuminate\Support\Facades\Schema::hasTable('sekarkijang_region_prices')) {
+                        $uploadedPricesByRegion = DB::table('sekarkijang_region_prices')
+                            ->select('region_code', 'price_date', DB::raw('AVG(price) as average_price'))
+                            ->where('commodity_name', $commodityName)
+                            ->whereBetween('price_date', [
+                                $sekarkijangComparisonStartDate,
+                                $sekarkijangComparisonEndDate,
+                            ])
+                            ->groupBy('region_code', 'price_date')
+                            ->get()
+                            ->groupBy('region_code')
+                            ->map(fn ($rows) => $rows->mapWithKeys(
+                                fn ($row) => [(string) $row->price_date => (float) $row->average_price]
+                            ));
+                    }
+
+                    $pricesByCommodity[$commodityName] = [
+                        'local' => $localPrices,
+                        'regions' => $uploadedPricesByRegion,
+                        'situbondo_source' => $situbondoSource,
+                    ];
+                    $comparisonDateKeys = $comparisonDateKeys
+                        ->merge($localPrices->keys())
+                        ->merge($uploadedPricesByRegion->flatMap(fn ($prices) => $prices->keys()));
+                    $situbondoSources[] = $situbondoSource;
                 }
 
-                $uploadedPricesByRegion = collect();
-                if (\Illuminate\Support\Facades\Schema::hasTable('sekarkijang_region_prices')) {
-                    $uploadedPricesByRegion = DB::table('sekarkijang_region_prices')
-                        ->select('region_code', 'price_date', DB::raw('AVG(price) as average_price'))
-                        ->where('commodity_name', $sekarkijangSelectedCommodity)
-                        ->whereBetween('price_date', [
-                            $sekarkijangComparisonStartDate,
-                            $sekarkijangComparisonEndDate,
-                        ])
-                        ->groupBy('region_code', 'price_date')
-                        ->get()
-                        ->groupBy('region_code')
-                        ->map(fn ($rows) => $rows->mapWithKeys(
-                            fn ($row) => [(string) $row->price_date => (float) $row->average_price]
-                        ));
-                }
-
-                $comparisonDateKeys = $localPrices->keys()
-                    ->merge($uploadedPricesByRegion->flatMap(fn ($prices) => $prices->keys()))
-                    ->unique()
-                    ->sort()
-                    ->values()
-                    ->all();
+                $comparisonDateKeys = $comparisonDateKeys->unique()->sort()->values()->all();
+                $sekarkijangSitubondoSource = collect($situbondoSources)->unique()->implode(' / ');
                 foreach ($comparisonDateKeys as $dateKey) {
                     $sekarkijangComparisonLabels[] = \Carbon\Carbon::parse($dateKey)->translatedFormat('j M');
                 }
 
-                if ($comparisonDateKeys !== []
-                    && ($localPrices->isNotEmpty() || $uploadedPricesByRegion->isNotEmpty())) {
-                    foreach ($iphWeeklySummary as $region) {
-                        $regionCode = $region['code'];
-                        if ($regionCode === '35') {
-                            continue;
-                        }
+                if ($comparisonDateKeys !== []) {
+                    foreach ($sekarkijangSelectedCommodities as $commodityName) {
+                        $commodityPrices = $pricesByCommodity[$commodityName];
+                        foreach ($iphWeeklySummary as $region) {
+                            $regionCode = $region['code'];
+                            if ($regionCode === '35') {
+                                continue;
+                            }
 
-                        $regionPrices = $regionCode === '3512'
-                            ? $localPrices
-                            : $uploadedPricesByRegion->get($regionCode, collect());
-                        $sekarkijangComparisonDatasets[] = [
-                            'label' => $region['name'].($regionCode === '3512' ? ' ('.$sekarkijangSitubondoSource.')' : ''),
-                            'data' => array_map(
-                                fn ($dateKey) => $regionPrices->get($dateKey),
-                                $comparisonDateKeys
-                            ),
-                            'borderColor' => $regionColors[$regionCode],
-                            'backgroundColor' => $regionColors[$regionCode],
-                            'borderWidth' => 2,
-                            'pointRadius' => 2,
-                            'pointHoverRadius' => 4,
-                            'fill' => false,
-                            'tension' => 0.2,
-                        ];
+                            $regionPrices = $regionCode === '3512'
+                                ? $commodityPrices['local']
+                                : $commodityPrices['regions']->get($regionCode, collect());
+                            $label = $region['name'].($regionCode === '3512'
+                                ? ' ('.$commodityPrices['situbondo_source'].')'
+                                : '');
+                            if (count($sekarkijangSelectedCommodities) > 1) {
+                                $label .= ' - '.$commodityName;
+                            }
+                            $sekarkijangComparisonDatasets[] = [
+                                'label' => $label,
+                                'data' => array_map(
+                                    fn ($dateKey) => $regionPrices->get($dateKey),
+                                    $comparisonDateKeys
+                                ),
+                                'borderColor' => $regionColors[$regionCode],
+                                'backgroundColor' => $regionColors[$regionCode],
+                                'borderWidth' => 2,
+                                'pointRadius' => 2,
+                                'pointHoverRadius' => 4,
+                                'fill' => false,
+                                'tension' => 0.2,
+                            ];
+                        }
                     }
                 }
             }
-            if ($sekarkijangSelectedCommodity !== null) {
+            if ($sekarkijangSelectedCommodities !== []) {
                 $request->session()->put('sekarkijang_filters', [
-                    'commodity' => $sekarkijangSelectedCommodity,
+                    'commodity' => $sekarkijangSelectedCommodities,
                     'start_date' => $sekarkijangComparisonStartDate,
                     'end_date' => $sekarkijangComparisonEndDate,
                 ]);
@@ -918,13 +959,14 @@ class DashboardController extends Controller
         }
 
         $priceSourceChart = $activeTab === 'beranda'
-            ? $this->buildPriceSourceChart($dashboardStartDate, $dashboardEndDate, $selectedPriceCommodity)
+            ? $this->buildPriceSourceChart($dashboardStartDate, $dashboardEndDate, $selectedPriceCommodities)
             : ['labels' => [], 'datasets' => []];
 
         return view('dashboard', compact(
             'activeTab', 'commodities', 'date', 'month', 'year', 'periodType', 'formattedDate',
             'dashboardStartDate', 'dashboardEndDate', 'chartStartDate', 'chartEndDate',
-            'selectedRegion', 'selectedMarket', 'selectedCommodity',
+            'selectedRegion', 'selectedMarket', 'selectedCommodity', 'selectedPriceCommodities',
+            'berandaSp2kpCommodityOptions',
             'allMarkets', 'filteredMarkets', 'chartData',
             'iphWeekColumns', 'iphWeeklySummary',
             'iphMonthOptions', 'iphYearOptions', 'iphStartMonth', 'iphStartYear',
@@ -938,7 +980,7 @@ class DashboardController extends Controller
             'dashboardSettings', 'account',
             'berandaSummary', 'priceComparisons', 'priceSourceChart',
             'situbondoMarketsList', 'situbondoVerifiedMarkets', 'marketStatusCounts',
-            'sekarkijangCommodityOptions', 'sekarkijangSelectedCommodity',
+            'sekarkijangCommodityOptions', 'sekarkijangSelectedCommodities',
             'sekarkijangComparisonStartDate', 'sekarkijangComparisonEndDate',
             'sekarkijangComparisonLabels', 'sekarkijangComparisonDatasets',
             'sekarkijangSitubondoSource',
@@ -948,21 +990,23 @@ class DashboardController extends Controller
         ));
     }
 
-    private function buildPriceComparisons(string $startDate, string $endDate, string $selectedCommodity): \Illuminate\Support\Collection
+    private function buildPriceComparisons(string $startDate, string $endDate, array $selectedCommodities): \Illuminate\Support\Collection
     {
         $sourceRows = [
             'sikepo' => $this->getPriceComparisonRows('sikepo', $startDate, $endDate),
             'sp2kp' => $this->getPriceComparisonRows('sp2kp', $startDate, $endDate),
         ];
-        $selectedCommodityKey = $selectedCommodity === 'all'
-            ? null
-            : $this->normalizeComparisonCommodity($selectedCommodity);
+        $selectedCommodityKeys = array_map(
+            fn ($commodity) => $this->normalizeComparisonCommodity($commodity),
+            $selectedCommodities
+        );
         $pricesBySource = ['sikepo' => [], 'sp2kp' => []];
 
         foreach ($sourceRows as $source => $rows) {
             foreach ($rows as $row) {
                 $commodityKey = $this->normalizeComparisonCommodity($row->commodity_name);
-                if ($commodityKey === '' || ($selectedCommodityKey !== null && $commodityKey !== $selectedCommodityKey)) {
+                if ($commodityKey === ''
+                    || ($selectedCommodityKeys !== [] && ! in_array($commodityKey, $selectedCommodityKeys, true))) {
                     continue;
                 }
 
@@ -1056,6 +1100,48 @@ class DashboardController extends Controller
         return $query->orderBy('price_date')->get();
     }
 
+    private function getSp2kpCommodityOptions(): \Illuminate\Support\Collection
+    {
+        if (\Illuminate\Support\Facades\Schema::hasTable('monitoring_sp2kp_prices')) {
+            $options = DB::table('monitoring_sp2kp_prices')
+                ->whereNotNull('commodity_name')
+                ->where('commodity_name', '<>', '')
+                ->distinct()
+                ->orderBy('commodity_name')
+                ->pluck('commodity_name');
+            if ($options->isNotEmpty()) {
+                return $options;
+            }
+        }
+
+        $filePath = database_path('data/sp2kp-situbondo-2026-11.csv');
+        if (! is_file($filePath)) {
+            return collect();
+        }
+
+        $file = fopen($filePath, 'r');
+        if ($file === false) {
+            throw new \RuntimeException('Data harga SP2KP Situbondo tidak dapat dibaca.');
+        }
+
+        $headers = fgetcsv($file, 0, ',', '"', '');
+        if (! is_array($headers) || count($headers) < 3) {
+            fclose($file);
+            throw new \RuntimeException('Format data harga SP2KP Situbondo tidak valid.');
+        }
+
+        $options = collect();
+        while (($row = fgetcsv($file, 0, ',', '"', '')) !== false) {
+            $commodityName = trim($row[0] ?? '');
+            if ($commodityName !== '') {
+                $options->push($commodityName);
+            }
+        }
+        fclose($file);
+
+        return $options->unique()->sort()->values();
+    }
+
     private function normalizeComparisonCommodity(string $commodity): string
     {
         $normalized = \Illuminate\Support\Str::lower(trim(preg_replace('/\s+/u', ' ', $commodity) ?? $commodity));
@@ -1063,11 +1149,12 @@ class DashboardController extends Controller
         return preg_replace('/^cabe(?=\s|$)/u', 'cabai', $normalized) ?? $normalized;
     }
 
-    private function buildPriceSourceChart(string $startDate, string $endDate, string $selectedCommodity): array
+    private function buildPriceSourceChart(string $startDate, string $endDate, array $selectedCommodities): array
     {
-        $selectedCommodityKey = $selectedCommodity === 'all'
-            ? null
-            : $this->normalizeComparisonCommodity($selectedCommodity);
+        $selectedCommodityKeys = array_map(
+            fn ($commodity) => $this->normalizeComparisonCommodity($commodity),
+            $selectedCommodities
+        );
         $sourcePrices = ['sikepo' => [], 'sp2kp' => []];
         $commodityNames = [];
         $chartDates = [];
@@ -1078,7 +1165,8 @@ class DashboardController extends Controller
         ] as $source => $rows) {
             foreach ($rows as $row) {
                 $commodityKey = $this->normalizeComparisonCommodity($row->commodity_name);
-                if ($commodityKey === '' || ($selectedCommodityKey !== null && $commodityKey !== $selectedCommodityKey)) {
+                if ($commodityKey === ''
+                    || ($selectedCommodityKeys !== [] && ! in_array($commodityKey, $selectedCommodityKeys, true))) {
                     continue;
                 }
 
@@ -1150,7 +1238,7 @@ class DashboardController extends Controller
         string $startDate,
         string $endDate,
         string $marketName,
-        string $selectedCommodity
+        array $selectedCommodities
     ): array {
         $priceRows = collect();
         $commodityOptions = collect();
@@ -1219,7 +1307,7 @@ class DashboardController extends Controller
         $filteredRows = $priceRows->filter(
             fn ($row) => $row->price_date >= $startDate
                 && $row->price_date <= $endDate
-                && ($selectedCommodity === 'all' || $row->commodity_name === $selectedCommodity)
+                && ($selectedCommodities === [] || in_array($row->commodity_name, $selectedCommodities, true))
         );
 
         $metrics = $filteredRows->groupBy('commodity_name')

@@ -225,10 +225,52 @@ class SekarkijangPriceImportTest extends DashboardTestCase
         $this->get('/?tab=sekarkijang&start_date=2026-11-01&end_date=2026-11-01')
             ->assertOk()
             ->assertSee(
-                '<option value="Minyak Goreng Sawit Curah" selected>Minyak Goreng Sawit Curah</option>',
+                'value="Minyak Goreng Sawit Curah" data-sekarkijang-commodity checked',
                 false
             )
-            ->assertDontSee('<option value="Minyak Goreng Curah"', false);
+            ->assertDontSee('value="Minyak Goreng Curah" data-sekarkijang-commodity', false);
+    }
+
+    public function test_sekarkijang_chart_can_show_multiple_selected_commodities(): void
+    {
+        DB::table('sekarkijang_region_prices')->insert([
+            [
+                'region_code' => '3511',
+                'region_name' => 'Kabupaten Bondowoso',
+                'market_name' => 'Kabupaten Bondowoso',
+                'commodity_name' => 'Komoditas Pertama',
+                'unit' => 'kg',
+                'price' => 12500,
+                'price_date' => '2026-11-03',
+                'created_at' => now(),
+                'updated_at' => now(),
+            ],
+            [
+                'region_code' => '3510',
+                'region_name' => 'Kabupaten Banyuwangi',
+                'market_name' => 'Kabupaten Banyuwangi',
+                'commodity_name' => 'Komoditas Kedua',
+                'unit' => 'kg',
+                'price' => 14000,
+                'price_date' => '2026-11-05',
+                'created_at' => now(),
+                'updated_at' => now(),
+            ],
+        ]);
+
+        $query = http_build_query([
+            'tab' => 'sekarkijang',
+            'start_date' => '2026-11-03',
+            'end_date' => '2026-11-05',
+            'sekarkijang_commodity' => ['Komoditas Pertama', 'Komoditas Kedua'],
+        ]);
+        $response = $this->get('/?' . $query);
+
+        $response->assertOk()
+            ->assertSee('value="Komoditas Pertama" data-sekarkijang-commodity checked', false)
+            ->assertSee('value="Komoditas Kedua" data-sekarkijang-commodity checked', false)
+            ->assertSee('"label":"Kabupaten Bondowoso - Komoditas Pertama","data":[12500,null]', false)
+            ->assertSee('"label":"Kabupaten Banyuwangi - Komoditas Kedua","data":[null,14000]', false);
     }
 
     public function test_latest_uploaded_region_data_is_selected_on_a_fresh_dashboard_visit(): void
@@ -260,7 +302,7 @@ class SekarkijangPriceImportTest extends DashboardTestCase
 
         $this->get('/?tab=sekarkijang')
             ->assertOk()
-            ->assertSee('<option value="Komoditas Tersimpan" selected>', false)
+            ->assertSee('value="Komoditas Tersimpan" data-sekarkijang-commodity checked', false)
             ->assertSee('id="sekarkijangStartDate" type="date" name="start_date" value="2026-11-03"', false)
             ->assertSee('id="sekarkijangEndDate" type="date" name="end_date" value="2026-11-05"', false)
             ->assertSee('"label":"Kabupaten Banyuwangi","data":[14500,15000]', false);
@@ -312,7 +354,7 @@ class SekarkijangPriceImportTest extends DashboardTestCase
 
         $this->get('/?tab=sekarkijang')
             ->assertOk()
-            ->assertSee('<option value="Komoditas Dipilih" selected>', false)
+            ->assertSee('value="Komoditas Dipilih" data-sekarkijang-commodity checked', false)
             ->assertSee('id="sekarkijangStartDate" type="date" name="start_date" value="2026-11-03"', false)
             ->assertSee('id="sekarkijangEndDate" type="date" name="end_date" value="2026-11-05"', false)
             ->assertSee('"label":"Kabupaten Bondowoso","data":[12500,13000]', false);

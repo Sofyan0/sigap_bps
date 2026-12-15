@@ -57,9 +57,9 @@
         <input type="hidden" name="commodity" value="all">
         <input type="hidden" name="start_date" value="{{ $sekarkijangComparisonStartDate }}">
         <input type="hidden" name="end_date" value="{{ $sekarkijangComparisonEndDate }}">
-        @if($sekarkijangSelectedCommodity)
-            <input type="hidden" name="sekarkijang_commodity" value="{{ $sekarkijangSelectedCommodity }}">
-        @endif
+        @foreach($sekarkijangSelectedCommodities as $commodityName)
+            <input type="hidden" name="sekarkijang_commodity[]" value="{{ $commodityName }}">
+        @endforeach
 
         <div class="space-y-1.5">
             <label for="iphStartMonth" class="block text-xs font-semibold text-slate-600 dark:text-slate-300">Bulan Awal</label>
@@ -170,37 +170,81 @@
 
 <!-- PERBANDINGAN HARGA 20 KOMODITAS SP2KP -->
 <div class="bg-white/90 dark:bg-slate-800/90 p-5 rounded-2xl border border-slate-200 dark:border-slate-700/80 shadow-xl space-y-4">
-    <div class="flex flex-col md:flex-row justify-between items-start md:items-center border-b border-slate-200 dark:border-slate-700 pb-3 gap-3">
+    <div class="space-y-3 border-b border-slate-200 pb-3 dark:border-slate-700">
         <div>
             <h3 class="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
                 <i class="fa-solid fa-chart-line text-emerald-500"></i>
                 Perbandingan Harga Antar Kabupaten/Kota Sekarkijang - SP2KP
             </h3>
             <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Tren {{ $sekarkijangSelectedCommodity ?? 'komoditas' }} hingga {{ \Carbon\Carbon::parse($sekarkijangComparisonEndDate)->translatedFormat('d M Y') }}.
+                Tren {{ count($sekarkijangSelectedCommodities) === 1 ? $sekarkijangSelectedCommodities[0] : count($sekarkijangSelectedCommodities).' komoditas' }} hingga {{ \Carbon\Carbon::parse($sekarkijangComparisonEndDate)->translatedFormat('d M Y') }}.
                 Situbondo memakai data SP2KP dari Monitoring Harga bila tersedia; enam wilayah lainnya diambil langsung dari SP2KP.
             </p>
         </div>
 
-        <form method="GET" action="" class="flex flex-wrap items-center gap-2 bg-slate-50 dark:bg-slate-900 p-2 rounded-xl border border-slate-200 dark:border-slate-700/80">
+        <form method="GET" action="" class="flex flex-wrap items-end gap-2.5 rounded-2xl border border-slate-200 bg-slate-50 p-3 shadow-sm dark:border-slate-700 dark:bg-slate-900 xl:flex-nowrap">
             <input type="hidden" name="tab" value="sekarkijang">
             <input type="hidden" name="source" value="sp2kp">
             <input type="hidden" name="commodity" value="all">
+            <input type="hidden" name="date_filter_applied" value="1">
 
-            <div class="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                <label for="sekarkijangCommodity">Komoditas:</label>
-                <select id="sekarkijangCommodity" name="sekarkijang_commodity" onchange="this.form.submit()" class="max-w-[220px] bg-white dark:bg-slate-800 text-xs font-bold text-slate-800 dark:text-white px-2 py-1 rounded-lg border border-slate-300 dark:border-slate-600 focus:outline-none">
+            <div
+                x-data="{
+                    open: false,
+                    selectedCount: {{ count($sekarkijangSelectedCommodities) }},
+                    totalCount: {{ count($sekarkijangCommodityOptions) }},
+                    updateSelection(event) {
+                        const allOption = this.$el.querySelector('[data-sekarkijang-all]');
+                        const commodityOptions = this.$el.querySelectorAll('[data-sekarkijang-commodity]');
+                        if (event.target.matches('[data-sekarkijang-all]')) {
+                            commodityOptions.forEach((option) => option.checked = event.target.checked);
+                        }
+                        let selectedOptions = this.$el.querySelectorAll('[data-sekarkijang-commodity]:checked');
+                        if (selectedOptions.length === 0 && event.target.matches('[data-sekarkijang-commodity]')) {
+                            event.target.checked = true;
+                        } else if (selectedOptions.length === 0 && event.target.matches('[data-sekarkijang-all]') && commodityOptions.length > 0) {
+                            commodityOptions[0].checked = true;
+                        }
+                        selectedOptions = this.$el.querySelectorAll('[data-sekarkijang-commodity]:checked');
+                        this.selectedCount = selectedOptions.length;
+                        allOption.checked = this.totalCount > 0 && this.selectedCount === this.totalCount;
+                    }
+                }"
+                @click.outside="open = false"
+                @keydown.escape.window="open = false"
+                @change="updateSelection($event)"
+                class="relative flex min-w-[190px] flex-col gap-1"
+            >
+                <label for="sekarkijangCommodity" class="text-[11px] font-semibold text-slate-600 dark:text-slate-300">Komoditas (Multi-pilih)</label>
+                <button id="sekarkijangCommodity" type="button" @click="open = !open" :aria-expanded="open.toString()" class="flex w-full min-w-[190px] items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-left text-xs font-semibold text-slate-800 transition hover:border-orange-400 focus:border-orange-500 focus:outline-none focus:ring-2 focus:ring-orange-500/20 dark:border-slate-600 dark:bg-slate-800 dark:text-white">
+                    <span x-text="totalCount > 1 && selectedCount === totalCount ? 'Semua Komoditas' : (selectedCount === 0 ? 'Pilih Komoditas' : selectedCount + ' komoditas dipilih')">
+                        {{ count($sekarkijangCommodityOptions) > 1 && count($sekarkijangSelectedCommodities) === count($sekarkijangCommodityOptions) ? 'Semua Komoditas' : (count($sekarkijangSelectedCommodities) === 0 ? 'Pilih Komoditas' : count($sekarkijangSelectedCommodities).' komoditas dipilih') }}
+                    </span>
+                    <i class="fa-solid fa-chevron-down text-[10px] text-slate-400 transition-transform" :class="open ? 'rotate-180' : ''"></i>
+                </button>
+                <div x-cloak x-show="open" x-transition class="absolute left-0 top-full z-[60] mt-2 max-h-72 w-[min(24rem,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-slate-200 bg-white p-2 shadow-xl dark:border-slate-700 dark:bg-slate-800">
+                    <label class="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-700">
+                        <input type="checkbox" data-sekarkijang-all {{ count($sekarkijangSelectedCommodities) === count($sekarkijangCommodityOptions) && $sekarkijangCommodityOptions !== [] ? 'checked' : '' }} class="h-4 w-4 rounded border-slate-300 text-orange-500 focus:ring-orange-500 dark:border-slate-600">
+                        <span>Semua Komoditas</span>
+                    </label>
+                    <div class="my-1 border-t border-slate-100 dark:border-slate-700"></div>
                     @foreach($sekarkijangCommodityOptions as $commodityName)
-                        <option value="{{ $commodityName }}" {{ $sekarkijangSelectedCommodity === $commodityName ? 'selected' : '' }}>{{ $commodityName }}</option>
+                        <label class="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-xs text-slate-700 transition hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-700">
+                            <input type="checkbox" name="sekarkijang_commodity[]" value="{{ $commodityName }}" data-sekarkijang-commodity {{ in_array($commodityName, $sekarkijangSelectedCommodities, true) ? 'checked' : '' }} class="h-4 w-4 shrink-0 rounded border-slate-300 text-orange-500 focus:ring-orange-500 dark:border-slate-600">
+                            <span>{{ $commodityName }}</span>
+                        </label>
                     @endforeach
-                </select>
+                </div>
             </div>
 
-            <div class="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400 border-l border-slate-200 dark:border-slate-700 pl-2">
-                <label for="sekarkijangMonth">Bulan:</label>
-                <input id="sekarkijangMonth" type="month" value="{{ $periodStart->format('Y-m') }}" class="bg-white dark:bg-slate-800 text-xs font-bold text-slate-800 dark:text-white px-2 py-1 rounded-lg border border-slate-300 dark:border-slate-600 focus:outline-none cursor-pointer">
-                <label for="sekarkijangWeek">Minggu:</label>
-                <select id="sekarkijangWeek" class="bg-white dark:bg-slate-800 text-xs font-bold text-slate-800 dark:text-white px-2 py-1 rounded-lg border border-slate-300 dark:border-slate-600 focus:outline-none cursor-pointer">
+            <div class="flex min-w-[155px] flex-col gap-1">
+                <label for="sekarkijangMonth" class="text-[11px] font-semibold text-slate-600 dark:text-slate-300">Bulan</label>
+                <input id="sekarkijangMonth" type="month" value="{{ $periodStart->format('Y-m') }}" class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-semibold text-slate-800 transition focus:border-orange-500 focus:outline-none focus:ring-2 focus:ring-orange-500/20 dark:border-slate-600 dark:bg-slate-800 dark:text-white">
+            </div>
+
+            <div class="flex min-w-[155px] flex-col gap-1">
+                <label for="sekarkijangWeek" class="text-[11px] font-semibold text-slate-600 dark:text-slate-300">Minggu</label>
+                <select id="sekarkijangWeek" class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-semibold text-slate-800 transition focus:border-orange-500 focus:outline-none focus:ring-2 focus:ring-orange-500/20 dark:border-slate-600 dark:bg-slate-800 dark:text-white">
                     <option value="" {{ $selectedSekarkijangWeek === '' ? 'selected' : '' }}>Pilih minggu</option>
                     <option value="all" {{ $selectedSekarkijangWeek === 'all' ? 'selected' : '' }}>Semua minggu</option>
                     <option value="1" {{ $selectedSekarkijangWeek === '1' ? 'selected' : '' }}>Minggu Pertama</option>
@@ -211,12 +255,25 @@
                 </select>
             </div>
 
-            <div class="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400 border-l border-slate-200 dark:border-slate-700 pl-2">
-                <span>Tanggal:</span>
-                <input id="sekarkijangStartDate" type="date" name="start_date" value="{{ $sekarkijangComparisonStartDate }}" onchange="this.form.submit()" class="bg-white dark:bg-slate-800 text-xs font-bold text-slate-800 dark:text-white px-2 py-1 rounded-lg border border-slate-300 dark:border-slate-600 focus:outline-none cursor-pointer">
-                <span>s/d</span>
-                <input id="sekarkijangEndDate" type="date" name="end_date" value="{{ $sekarkijangComparisonEndDate }}" onchange="this.form.submit()" class="bg-white dark:bg-slate-800 text-xs font-bold text-slate-800 dark:text-white px-2 py-1 rounded-lg border border-slate-300 dark:border-slate-600 focus:outline-none cursor-pointer">
+            <div class="flex min-w-[165px] flex-col gap-1">
+                <label for="sekarkijangStartDate" class="text-[11px] font-semibold text-slate-600 dark:text-slate-300">Tanggal Awal</label>
+                <div class="relative">
+                    <i class="fa-regular fa-calendar-days pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-slate-400"></i>
+                    <input id="sekarkijangStartDate" type="date" name="start_date" value="{{ $sekarkijangComparisonStartDate }}" class="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-9 pr-3 text-xs font-semibold text-slate-800 transition focus:border-orange-500 focus:outline-none focus:ring-2 focus:ring-orange-500/20 dark:border-slate-600 dark:bg-slate-800 dark:text-white">
+                </div>
             </div>
+
+            <div class="flex min-w-[165px] flex-col gap-1">
+                <label for="sekarkijangEndDate" class="text-[11px] font-semibold text-slate-600 dark:text-slate-300">Tanggal Akhir</label>
+                <div class="relative">
+                    <i class="fa-regular fa-calendar-days pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-slate-400"></i>
+                    <input id="sekarkijangEndDate" type="date" name="end_date" value="{{ $sekarkijangComparisonEndDate }}" class="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-9 pr-3 text-xs font-semibold text-slate-800 transition focus:border-orange-500 focus:outline-none focus:ring-2 focus:ring-orange-500/20 dark:border-slate-600 dark:bg-slate-800 dark:text-white">
+                </div>
+            </div>
+
+            <button type="submit" class="inline-flex items-center justify-center gap-2 rounded-xl bg-orange-500 px-4 py-2.5 text-xs font-bold text-white shadow-md shadow-orange-500/20 transition hover:bg-orange-600 focus:outline-none focus:ring-2 focus:ring-orange-500/40">
+                <i class="fa-solid fa-magnifying-glass"></i> Tampilkan
+            </button>
         </form>
     </div>
 
@@ -246,9 +303,9 @@
         @csrf
         <input type="hidden" name="start_date" value="{{ $sekarkijangComparisonStartDate }}">
         <input type="hidden" name="end_date" value="{{ $sekarkijangComparisonEndDate }}">
-        @if($sekarkijangSelectedCommodity)
-            <input type="hidden" name="sekarkijang_commodity" value="{{ $sekarkijangSelectedCommodity }}">
-        @endif
+        @foreach($sekarkijangSelectedCommodities as $commodityName)
+            <input type="hidden" name="sekarkijang_commodity[]" value="{{ $commodityName }}">
+        @endforeach
         <p class="text-[11px] text-slate-600 dark:text-slate-300">
             Ambil harga SP2KP Kabupaten/Kota Probolinggo, Bondowoso, Banyuwangi, Jember, dan Lumajang sekaligus. Data Situbondo menggunakan tabel Monitoring Harga yang sudah ada.
         </p>

@@ -56,7 +56,6 @@
         $endDate = $currentTab === 'sekarkijang'
             ? ($sekarkijangComparisonEndDate ?? $dashboardEndDate ?? request()->query('end_date', $today->toDateString()))
             : ($dashboardEndDate ?? request()->query('end_date', $today->toDateString()));
-        $selectedCommodity = request()->query('commodity', 'all');
         $usingSp2kpMonitoringData = $currentTab === 'monitoring_harga' && $dataSource === 'sp2kp';
         $usingSikepoMonitoringData = $currentTab === 'monitoring_harga' && $dataSource === 'sikeppo';
         $usingSpreadsheetMonitoringData = $usingSp2kpMonitoringData || $usingSikepoMonitoringData;
@@ -90,7 +89,7 @@
                     $sp2kpCommodityData[$commodityName]['prices'][$priceDate] = $price;
                     if ($priceDate >= $startDate
                         && $priceDate <= $endDate
-                        && ($selectedCommodity === 'all' || $selectedCommodity === $commodityName)) {
+                        && ($selectedPriceCommodities === [] || in_array($commodityName, $selectedPriceCommodities, true))) {
                         $sp2kpChartData->push((object) [
                             'nama_barang' => $commodityName,
                             'tanggal_dibuat' => $priceDate,
@@ -127,7 +126,7 @@
                         $prices[$priceDate] = (float) $price;
                         if ($priceDate >= $startDate
                             && $priceDate <= $endDate
-                            && ($selectedCommodity === 'all' || $selectedCommodity === $commodityName)) {
+                            && ($selectedPriceCommodities === [] || in_array($commodityName, $selectedPriceCommodities, true))) {
                             $sp2kpChartData->push((object) [
                                 'nama_barang' => $commodityName,
                                 'tanggal_dibuat' => $priceDate,
@@ -161,7 +160,7 @@
                     $sikepoCommodityData[$commodityName]['prices'][$priceDate] = $price;
                     if ($priceDate >= $startDate
                         && $priceDate <= $endDate
-                        && ($selectedCommodity === 'all' || $selectedCommodity === $commodityName)) {
+                        && ($selectedPriceCommodities === [] || in_array($commodityName, $selectedPriceCommodities, true))) {
                         $sikepoChartData->push((object) [
                             'nama_barang' => $commodityName,
                             'tanggal_dibuat' => $priceDate,
@@ -192,7 +191,7 @@
                     $sikepoCommodityData[$commodityName]['prices'][$priceDate] = (float) $price;
                     if ($priceDate >= $startDate
                         && $priceDate <= $endDate
-                        && ($selectedCommodity === 'all' || $selectedCommodity === $commodityName)) {
+                        && ($selectedPriceCommodities === [] || in_array($commodityName, $selectedPriceCommodities, true))) {
                         $sikepoChartData->push((object) [
                             'nama_barang' => $commodityName,
                             'tanggal_dibuat' => $priceDate,
@@ -246,8 +245,8 @@
             ->where('nama_pasar', 'LIKE', '%Panji%')
             ->whereBetween('tanggal_dibuat', [$chartStartDate ?? $startDate, $chartEndDate ?? $endDate]);
 
-        if ($selectedCommodity !== 'all') {
-            $query->where('nama_barang', $selectedCommodity);
+        if ($selectedPriceCommodities !== []) {
+            $query->whereIn('nama_barang', $selectedPriceCommodities);
         }
 
         $rawDbData = $usingSpreadsheetMonitoringData
@@ -262,8 +261,8 @@
                 ->where('nama_pasar', 'LIKE', '%Panji%')
                 ->where('tanggal_dibuat', '<', $chartStartDate ?? $startDate);
 
-            if ($selectedCommodity !== 'all') {
-                $latestPriceDates->where('nama_barang', $selectedCommodity);
+            if ($selectedPriceCommodities !== []) {
+                $latestPriceDates->whereIn('nama_barang', $selectedPriceCommodities);
             }
 
             $chartSeedPrices = \Illuminate\Support\Facades\DB::table('harga_pasar as prices')
@@ -494,6 +493,14 @@
                         ->where('nama_pasar', 'LIKE', '%Panji%')
                         ->distinct()
                         ->pluck('nama_barang')));
+        if ($currentTab === 'beranda') {
+            $dbCommodityOptions = collect($dbCommodityOptions)
+                ->merge($berandaSp2kpCommodityOptions)
+                ->filter(fn ($commodityName) => is_string($commodityName) && $commodityName !== '')
+                ->unique()
+                ->sort()
+                ->values();
+        }
     @endphp
 
     <!-- SIDEBAR NAVIGATION -->
@@ -646,18 +653,18 @@
             </div>
 
             <!-- RIGHT CONTAINER: FILTER FORM & ADMIN PROFILE DROPDOWN -->
-            <div class="flex flex-wrap items-center gap-3">
+            <div class="flex flex-wrap items-center gap-3 lg:flex-nowrap">
                 
                 @if(! in_array($currentTab, ['pengaturan', 'laporan', 'monitoring_pasar', 'sekarkijang'], true))
                 <!-- GLOBAL FILTER BAR -->
-                <form id="dashboardFilterForm" method="GET" action="{{ url('/') }}" class="flex flex-wrap items-center gap-2">
+                <form id="dashboardFilterForm" method="GET" action="{{ url('/') }}" class="flex flex-wrap items-end gap-2 rounded-2xl border border-slate-200 bg-white/90 p-3 shadow-sm dark:border-slate-700 dark:bg-slate-800/90 lg:flex-nowrap">
                     <input type="hidden" name="tab" value="{{ $currentTab }}">
                     <input type="hidden" name="source" value="{{ $dataSource }}">
                     <input type="hidden" name="date_filter_applied" value="1">
                     
-                    <div class="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-2.5 py-1">
-                        <label for="region" class="text-[11px] font-semibold text-slate-500 dark:text-slate-400">{{ $usingSp2kpData ? 'Wilayah SP2KP:' : 'Pasar:' }}</label>
-                        <select id="region" name="region" class="bg-transparent text-xs font-bold text-slate-800 dark:text-white focus:outline-none cursor-pointer">
+                    <div class="flex min-w-[150px] flex-col gap-1">
+                        <label for="region" class="text-[11px] font-semibold text-slate-600 dark:text-slate-300">{{ $usingSp2kpData ? 'Wilayah SP2KP' : 'Pasar' }}</label>
+                        <select id="region" name="region" class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-semibold text-slate-800 transition focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/20 dark:border-slate-600 dark:bg-slate-900 dark:text-white">
                             @if($usingSp2kpData)
                                 @foreach($ewsMarketOptions as $marketName)
                                     <option value="{{ $marketName }}" {{ $curRegion === $marketName ? 'selected' : '' }} class="bg-white dark:bg-slate-800 text-slate-800 dark:text-white">{{ $marketName }}</option>
@@ -668,27 +675,72 @@
                         </select>
                     </div>
 
-                    <div class="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-2.5 py-1">
-                        <span class="text-[11px] font-semibold text-slate-500 dark:text-slate-400">Tanggal:</span>
-                        <input type="date" name="start_date" value="{{ $startDate }}" data-date-filter class="bg-transparent text-xs font-bold text-slate-800 dark:text-white focus:outline-none cursor-pointer">
-                        <span class="text-[10px] text-slate-400">s/d</span>
-                        <input type="date" name="end_date" value="{{ $endDate }}" data-date-filter class="bg-transparent text-xs font-bold text-slate-800 dark:text-white focus:outline-none cursor-pointer">
+                    <div class="flex flex-wrap items-end gap-1.5 lg:flex-nowrap">
+                        <div class="flex min-w-[170px] flex-col gap-1">
+                            <label for="dashboardStartDate" class="text-[11px] font-semibold text-slate-600 dark:text-slate-300">Tanggal Awal</label>
+                            <div class="relative">
+                                <i class="fa-regular fa-calendar-days pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-slate-400"></i>
+                                <input id="dashboardStartDate" type="date" name="start_date" value="{{ $startDate }}" data-date-filter aria-label="Tanggal Awal" class="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-9 pr-3 text-xs font-semibold text-slate-800 transition focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/20 dark:border-slate-600 dark:bg-slate-900 dark:text-white">
+                            </div>
+                        </div>
+                        <div class="flex min-w-[170px] flex-col gap-1">
+                            <label for="dashboardEndDate" class="text-[11px] font-semibold text-slate-600 dark:text-slate-300">Tanggal Akhir</label>
+                            <div class="relative">
+                                <i class="fa-regular fa-calendar-days pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-slate-400"></i>
+                                <input id="dashboardEndDate" type="date" name="end_date" value="{{ $endDate }}" data-date-filter aria-label="Tanggal Akhir" class="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-9 pr-3 text-xs font-semibold text-slate-800 transition focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/20 dark:border-slate-600 dark:bg-slate-900 dark:text-white">
+                            </div>
+                        </div>
                     </div>
 
-                    <div class="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-2.5 py-1">
-                        <span class="text-[11px] font-semibold text-slate-500 dark:text-slate-400">Komoditas:</span>
-                        <select id="commodityFilter" name="commodity" class="bg-transparent text-xs font-bold text-amber-600 dark:text-amber-400 focus:outline-none cursor-pointer max-w-[170px]">
-                            <option value="all" {{ $selectedCommodity === 'all' ? 'selected' : '' }}>Semua Komoditas</option>
+                    <div
+                        x-data="{
+                            open: false,
+                            selectedCount: {{ count($selectedPriceCommodities) }},
+                            updateSelection(event) {
+                                const allOption = this.$el.querySelector('[data-commodity-all]');
+                                if (event.target.matches('[data-commodity-all]') && event.target.checked) {
+                                    this.$el.querySelectorAll('[data-commodity-option]').forEach((option) => option.checked = false);
+                                }
+                                if (event.target.matches('[data-commodity-option]') && event.target.checked) {
+                                    allOption.checked = false;
+                                }
+                                const selectedOptions = this.$el.querySelectorAll('[data-commodity-option]:checked');
+                                if (selectedOptions.length === 0) allOption.checked = true;
+                                this.selectedCount = selectedOptions.length;
+                            }
+                        }"
+                        @click.outside="open = false"
+                        @keydown.escape.window="open = false"
+                        @change="updateSelection($event)"
+                        class="relative flex min-w-[160px] flex-col gap-1"
+                    >
+                        <label for="commodityFilter" class="text-[11px] font-semibold text-slate-600 dark:text-slate-300">Komoditas (Multi-pilih)</label>
+                        <button id="commodityFilter" type="button" @click="open = !open" :aria-expanded="open.toString()" class="flex w-full max-w-[200px] items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-left text-xs font-semibold text-slate-800 transition hover:border-orange-400 focus:border-orange-500 focus:outline-none focus:ring-2 focus:ring-orange-500/20 dark:border-slate-600 dark:bg-slate-900 dark:text-white">
+                            <span x-text="selectedCount === 0 ? 'Semua Komoditas' : selectedCount + ' komoditas dipilih'">
+                                {{ count($selectedPriceCommodities) === 0 ? 'Semua Komoditas' : count($selectedPriceCommodities) . ' komoditas dipilih' }}
+                            </span>
+                            <i class="fa-solid fa-chevron-down text-[10px] text-slate-400 transition-transform" :class="open ? 'rotate-180' : ''"></i>
+                        </button>
+                        <div x-cloak x-show="open" x-transition class="absolute left-0 top-full z-[60] mt-2 max-h-72 w-[min(22rem,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-slate-200 bg-white p-2 shadow-xl dark:border-slate-700 dark:bg-slate-800">
+                            <label class="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-700">
+                                <input type="checkbox" name="commodity[]" value="all" data-commodity-all {{ $selectedPriceCommodities === [] ? 'checked' : '' }} class="h-4 w-4 rounded border-slate-300 text-orange-500 focus:ring-orange-500 dark:border-slate-600">
+                                <span>Semua Komoditas</span>
+                            </label>
+                            <div class="my-1 border-t border-slate-100 dark:border-slate-700"></div>
                             @foreach($dbCommodityOptions as $commName)
-                                <option value="{{ $commName }}" class="bg-white dark:bg-slate-800 text-slate-800 dark:text-white" {{ $selectedCommodity === $commName ? 'selected' : '' }}>
-                                    {{ $commName }}
-                                </option>
+                                <label class="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-xs text-slate-700 transition hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-700">
+                                    <input type="checkbox" name="commodity[]" value="{{ $commName }}" data-commodity-option {{ in_array($commName, $selectedPriceCommodities, true) ? 'checked' : '' }} class="h-4 w-4 shrink-0 rounded border-slate-300 text-orange-500 focus:ring-orange-500 dark:border-slate-600">
+                                    <span>{{ $commName }}</span>
+                                </label>
                             @endforeach
-                        </select>
+                        </div>
                     </div>
 
-                    <button type="submit" class="bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold px-3 py-1.5 rounded-xl shadow-md transition">
-                        <i class="fa-solid fa-filter mr-1"></i> Terapkan
+                    <button type="submit" class="inline-flex items-center justify-center gap-2 rounded-xl bg-orange-500 px-4 py-2.5 text-xs font-bold text-white shadow-md shadow-orange-500/20 transition hover:bg-orange-600 focus:outline-none focus:ring-2 focus:ring-orange-500/40">
+                        <i class="fa-solid fa-magnifying-glass"></i> Tampilkan
+                    </button>
+                    <a href="{{ url('/') }}?tab={{ rawurlencode($currentTab) }}&amp;source={{ rawurlencode($dataSource) }}" class="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-slate-400/30 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700">
+                        <i class="fa-solid fa-rotate-right"></i> Reset
                     </button>
                 </form>
 
@@ -795,45 +847,6 @@
             const dbDatasets = @json($dbChartDatasets);
             const priceSourceChartLabels = @json($priceSourceChart['labels']);
             const priceSourceChartDatasets = @json($priceSourceChart['datasets']);
-            const dashboardFilterForm = document.getElementById('dashboardFilterForm');
-            const commodityFilter = document.getElementById('commodityFilter');
-            const dateFilterMarker = dashboardFilterForm
-                ? dashboardFilterForm.querySelector('[name="date_filter_applied"]')
-                : null;
-            const dateFilterInputs = dashboardFilterForm
-                ? Array.from(dashboardFilterForm.querySelectorAll('[data-date-filter]'))
-                : [];
-
-            dateFilterInputs.forEach(function(input) {
-                input.addEventListener('change', function() {
-                    input.dataset.changed = 'true';
-                });
-            });
-
-            if (commodityFilter && dashboardFilterForm) {
-                commodityFilter.addEventListener('change', function() {
-                    const query = new URLSearchParams(window.location.search);
-                    const hasNonDefaultDates = query.has('start_date') && query.has('end_date')
-                        && (query.get('start_date') !== @json($today->copy()->startOfMonth()->toDateString())
-                            || query.get('end_date') !== @json($today->toDateString()));
-                    const hasSubmittedDates = query.has('date_filter_applied') || hasNonDefaultDates;
-                    const hasChangedDates = dateFilterInputs.some(function(input) {
-                        return input.dataset.changed === 'true';
-                    });
-
-                    if (!hasSubmittedDates && !hasChangedDates) {
-                        dateFilterInputs.forEach(function(input) {
-                            input.disabled = true;
-                        });
-                        if (dateFilterMarker) {
-                            dateFilterMarker.disabled = true;
-                        }
-                    }
-
-                    dashboardFilterForm.requestSubmit();
-                });
-            }
-
             const sekarkijangMonth = document.getElementById('sekarkijangMonth');
             const sekarkijangWeek = document.getElementById('sekarkijangWeek');
             const sekarkijangStartDate = document.getElementById('sekarkijangStartDate');
@@ -868,7 +881,6 @@
                     sekarkijangStartDate.value = `${year}-${monthValue}-${String(startDay).padStart(2, '0')}`;
                     sekarkijangEndDate.value = `${year}-${monthValue}-${String(endDay).padStart(2, '0')}`;
                     sekarkijangWeek.value = week;
-                    sekarkijangStartDate.form.requestSubmit();
                 };
 
                 sekarkijangMonth.addEventListener('change', function() {

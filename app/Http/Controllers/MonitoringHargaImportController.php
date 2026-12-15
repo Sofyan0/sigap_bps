@@ -262,10 +262,18 @@ class MonitoringHargaImportController extends Controller
 
     public function fetchSekarkijangRegions(Request $request)
     {
+        if ($request->has('sekarkijang_commodity')
+            && ! is_array($request->input('sekarkijang_commodity'))) {
+            $request->merge([
+                'sekarkijang_commodity' => [$request->input('sekarkijang_commodity')],
+            ]);
+        }
+
         $validated = $request->validate([
             'start_date' => 'required|date_format:Y-m-d',
             'end_date' => 'required|date_format:Y-m-d|after_or_equal:start_date',
-            'sekarkijang_commodity' => 'nullable|string|max:255',
+            'sekarkijang_commodity' => 'nullable|array',
+            'sekarkijang_commodity.*' => 'string|max:255',
         ]);
 
         $records = [];

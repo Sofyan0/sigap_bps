@@ -96,8 +96,8 @@
                                 @php $rowNo = 1; @endphp
                                 @foreach($commoditiesMaster as $c)
                                     @if($usingSpreadsheetMonitoringData
-                                        ? ($selectedCommodity === 'all' || $selectedCommodity === $c['name'])
-                                        : ($selectedCommodity === 'all' || str_contains(strtolower($c['name']), strtolower($selectedCommodity))))
+                                        ? ($selectedPriceCommodities === [] || in_array($c['name'], $selectedPriceCommodities, true))
+                                        : ($selectedPriceCommodities === [] || collect($selectedPriceCommodities)->contains(fn ($selectedCommodity) => str_contains(strtolower($c['name']), strtolower($selectedCommodity)))))
                                         @php
                                             $finalPrice = $c['price'];
                                             $isOverHap = $c['hap'] !== null && $finalPrice > $c['hap'];
